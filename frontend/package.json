@@ -1,6 +1,7 @@
 {
   "name": "weftiq-frontend",
   "private": true,
+  "license": "Apache-2.0",
   "packageManager": "pnpm@10.6.5",
   "scripts": {
     "dev:console": "pnpm --filter @weftiq/console dev",

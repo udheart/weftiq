@@ -52,3 +52,8 @@ pnpm dev:widget    # 访客端嵌入组件预览（默认 http://localhost:5174�
 
 - **后端扩展**：私有库 `weftiq-ee` 引入 `weftiq-spi` 与 `weftiq-core` 作为 Maven 依赖，通过实现 `WeftiqExtension`、`ChannelAdapter`、`AiCopilotProvider` 或覆盖 `@ConditionalOnMissingBean` Bean 装配企业级模块，无需修改社区版源码。
 - **前端扩展**：私有库 `weftiq-ee` 引入 `@weftiq/plugin-api` 与坐席台外壳，通过 `registerPlugin(...)` 注册企业版路由、导航菜单与坐席侧边栏面板。
+
+## 开源协议
+
+Weftiq Community Edition（本仓库）采用 [Apache License 2.0](./LICENSE) 开源协议。
+
