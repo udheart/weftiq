@@ -5,6 +5,16 @@ server:
 spring:
   application:
     name: weftiq-server
+  datasource:
+    url: ${WEFTIQ_DB_URL:jdbc:mysql://127.0.0.1:3306/weftiq?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai}
+    username: ${WEFTIQ_DB_USERNAME:root}
+    password: ${WEFTIQ_DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration/ce
+    baseline-on-migrate: true
+    validate-on-migrate: true
 
 weftiq:
   version: 0.1.0-SNAPSHOT

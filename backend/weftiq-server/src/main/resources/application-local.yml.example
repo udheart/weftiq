@@ -1,0 +1,6 @@
+# Copy to application-local.yml (git-ignored) and fill in your local MySQL 8.0 credentials.
+spring:
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/weftiq?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+    username: root
+    password: your-local-mysql-password
