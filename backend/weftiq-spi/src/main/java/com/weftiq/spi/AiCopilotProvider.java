@@ -1,7 +1,7 @@
 package com.weftiq.spi;
 
 /**
- * Extension point for AI Q&A and agent copilot providers.
+ * AI 问答与坐席副驾驶能力扩展点。
  */
 public interface AiCopilotProvider {
 

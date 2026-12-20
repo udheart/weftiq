@@ -1,1 +1,2 @@
 com.weftiq.core.autoconfigure.WeftiqCoreAutoConfiguration
+com.weftiq.core.autoconfigure.WeftiqPersistenceAutoConfiguration

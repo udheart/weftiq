@@ -1,7 +1,7 @@
 package com.weftiq.spi;
 
 /**
- * Marker SPI for pluggable extensions registered by community plugins or weftiq-ee.
+ * 可插拔扩展模块标记接口，供社区插件或企业版模块注册使用。
  */
 public interface WeftiqExtension {
 

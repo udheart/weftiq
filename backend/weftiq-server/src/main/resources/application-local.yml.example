@@ -1,4 +1,4 @@
-# Copy to application-local.yml (git-ignored) and fill in your local MySQL 8.0 credentials.
+# 复制为同目录下的 application-local.yml（已被 .gitignore 忽略）并填写本机 MySQL 8.0 连接信息。
 spring:
   datasource:
     url: jdbc:mysql://127.0.0.1:3306/weftiq?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai

@@ -20,7 +20,7 @@ export interface WeftiqSidebarPanel {
 }
 
 /**
- * Extension contract implemented by community plugins or weftiq-ee modules.
+ * 前端插件扩展契约，供社区插件或企业版模块注册路由、菜单与坐席侧栏面板。
  */
 export interface WeftiqPlugin {
   id: string;

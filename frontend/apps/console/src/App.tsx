@@ -55,7 +55,7 @@ function ChannelsPage() {
       <h2 className="text-base font-semibold text-slate-900">{t("channels.title")}</h2>
       <p className="mt-1 text-sm text-slate-500">{t("channels.description")}</p>
       <div className="mt-4 flex flex-wrap gap-2">
-        {(data?.channels ?? ["web-widget"]).map((channel) => (
+        {(data?.channels ?? ["web_widget"]).map((channel) => (
           <span
             key={channel}
             className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"
@@ -207,7 +207,7 @@ export interface WeftiqConsoleAppProps {
 }
 
 /**
- * Reusable console application shell. weftiq-ee mounts this shell with EE plugins.
+ * 可复用的坐席工作台应用外壳，企业版可直接挂载扩展插件。
  */
 export function WeftiqConsoleApp({ plugins = [] }: WeftiqConsoleAppProps) {
   const registry = useMemo(() => createPluginRegistry(plugins), [plugins]);

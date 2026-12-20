@@ -16,6 +16,12 @@ spring:
     baseline-on-migrate: true
     validate-on-migrate: true
 
+mybatis-plus:
+  global-config:
+    banner: false
+  configuration:
+    map-underscore-to-camel-case: true
+
 weftiq:
   version: 0.1.0-SNAPSHOT
 

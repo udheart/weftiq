@@ -23,6 +23,6 @@ class WeftiqApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.edition.edition").value("CE"))
                 .andExpect(jsonPath("$.edition.displayName").value("Weftiq Community"))
-                .andExpect(jsonPath("$.channels[0]").value("web-widget"));
+                .andExpect(jsonPath("$.channels[0]").value("web_widget"));
     }
 }
