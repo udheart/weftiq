@@ -151,6 +151,7 @@ public class ConversationService {
         if ("queued".equals(conv.getStatus()) || "bot".equals(conv.getStatus())) {
             conv.setStatus("open");
         }
+        conv.setHandlingMode("human");
         conversationMapper.updateById(conv);
 
         eventPublisher.publishToAgents(

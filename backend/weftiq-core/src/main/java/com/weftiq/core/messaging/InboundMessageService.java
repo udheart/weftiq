@@ -3,6 +3,7 @@ package com.weftiq.core.messaging;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.weftiq.core.ai.AiAutoReplyTrigger;
 import com.weftiq.core.exception.ErrorCode;
 import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.persistence.entity.ChannelEntity;
@@ -54,6 +55,7 @@ public class InboundMessageService {
     private final ConversationRoutingStrategy routingStrategy;
     private final RealtimeEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
+    private final AiAutoReplyTrigger aiAutoReplyTrigger;
 
     public InboundMessageService(
             ChannelMapper channelMapper,
@@ -65,6 +67,30 @@ public class InboundMessageService {
             RealtimeEventPublisher eventPublisher,
             ObjectMapper objectMapper
     ) {
+        this(
+                channelMapper,
+                visitorMapper,
+                visitorIdentityMapper,
+                conversationMapper,
+                messageMapper,
+                routingStrategy,
+                eventPublisher,
+                objectMapper,
+                null
+        );
+    }
+
+    public InboundMessageService(
+            ChannelMapper channelMapper,
+            VisitorMapper visitorMapper,
+            VisitorIdentityMapper visitorIdentityMapper,
+            ConversationMapper conversationMapper,
+            MessageMapper messageMapper,
+            ConversationRoutingStrategy routingStrategy,
+            RealtimeEventPublisher eventPublisher,
+            ObjectMapper objectMapper,
+            AiAutoReplyTrigger aiAutoReplyTrigger
+    ) {
         this.channelMapper = channelMapper;
         this.visitorMapper = visitorMapper;
         this.visitorIdentityMapper = visitorIdentityMapper;
@@ -73,6 +99,7 @@ public class InboundMessageService {
         this.routingStrategy = routingStrategy;
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
+        this.aiAutoReplyTrigger = aiAutoReplyTrigger;
     }
 
     @Transactional
@@ -144,10 +171,21 @@ public class InboundMessageService {
                 RealtimeEventPayloads.toConversationPayload(lockedConv)
         );
         Long assigneeAgentId = lockedConv.getAssigneeAgentId();
+        boolean shouldTriggerAutoReply = aiAutoReplyTrigger != null
+                && aiAutoReplyTrigger.isAiAutoReplyEnabled()
+                && "auto_reply".equals(channel.getAiMode())
+                && "bot".equals(lockedConv.getStatus())
+                && msgType == MessageType.TEXT
+                && isNotBlank(inbound.content());
+        Long convId = lockedConv.getId();
+        Long msgId = message.getId();
 
         runAfterCommit(() -> {
             eventPublisher.publishToAgents(assigneeAgentId, conversationEvent);
             eventPublisher.publishToAgents(assigneeAgentId, messageEvent);
+            if (shouldTriggerAutoReply) {
+                aiAutoReplyTrigger.onVisitorMessageReceived(convId, msgId);
+            }
         });
 
         return new InboundReceiveResult(lockedConv, message, false);
@@ -252,14 +290,24 @@ public class InboundMessageService {
             return active;
         }
 
-        Optional<Long> assignedAgentId = routingStrategy.assignAgent(channel.getId(), visitor.getId());
+        boolean autoReplyActive = "auto_reply".equals(channel.getAiMode())
+                && aiAutoReplyTrigger != null
+                && aiAutoReplyTrigger.isAiAutoReplyEnabled();
+
         ConversationEntity conv = new ConversationEntity();
         conv.setChannelId(channel.getId());
         conv.setVisitorId(visitor.getId());
-        conv.setAssigneeAgentId(assignedAgentId.orElse(null));
         conv.setExternalConversationId(normalizeBlankToNull(inbound.externalConversationId()));
-        conv.setStatus(assignedAgentId.isPresent() ? "open" : "queued");
-        conv.setHandlingMode("auto_reply".equals(channel.getAiMode()) ? "hybrid" : "human");
+        if (autoReplyActive) {
+            conv.setAssigneeAgentId(null);
+            conv.setStatus("bot");
+            conv.setHandlingMode("ai");
+        } else {
+            Optional<Long> assignedAgentId = routingStrategy.assignAgent(channel.getId(), visitor.getId());
+            conv.setAssigneeAgentId(assignedAgentId.orElse(null));
+            conv.setStatus(assignedAgentId.isPresent() ? "open" : "queued");
+            conv.setHandlingMode("human");
+        }
         conv.setPriority(0);
         conv.setTags(new ArrayList<>());
         conv.setLastSeq(0L);

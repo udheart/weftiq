@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WeftiqPluginRegistry } from "@weftiq/plugin-api";
 import {
   AlertCircle,
+  Bot,
   Check,
   CheckCircle2,
   Clock,
@@ -12,6 +13,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { updateAiAdoption } from "../api/ai";
 import { ApiRequestError } from "../api/client";
 import {
   assignConversation,
@@ -22,10 +24,11 @@ import {
   sendAgentMessage,
   type ConversationItemView,
 } from "../api/conversations";
+import { AiCopilotPanel } from "../components/AiCopilotPanel";
 import { cn } from "../lib/utils";
 import { useWorkspaceStore } from "../stores/useWorkspaceStore";
 
-type FilterTab = "all" | "mine" | "queued" | "resolved";
+type FilterTab = "all" | "mine" | "queued" | "bot" | "resolved";
 
 const CHANNEL_LABELS: Record<string, string> = {
   web_widget: "网站客服",
@@ -69,6 +72,7 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const [draft, setDraft] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const adoptedRef = useRef<{ interactionId: string; originalText: string } | null>(null);
 
   const { data: conversations = [], isLoading: loadingList } = useQuery({
     queryKey: ["conversations"],
@@ -83,6 +87,9 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
       }
       if (filterTab === "queued") {
         return item.status === "queued";
+      }
+      if (filterTab === "bot") {
+        return item.status === "bot";
       }
       if (filterTab === "resolved") {
         return item.status === "resolved" || item.status === "closed";
@@ -105,6 +112,7 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
 
   // 切换会话时加载历史消息并清除未读数
   useEffect(() => {
+    adoptedRef.current = null;
     if (!activeConversationId) return;
     let cancelled = false;
     setSendError(null);
@@ -149,10 +157,21 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
         content,
       });
     },
-    onSuccess: (sent) => {
+    onSuccess: (sent, submittedContent) => {
       setDraft("");
       setSendError(null);
       upsertMessage(sent);
+      const adopted = adoptedRef.current;
+      if (adopted) {
+        adoptedRef.current = null;
+        const status = submittedContent.trim() === adopted.originalText.trim() ? "adopted" : "edited";
+        void updateAiAdoption(adopted.interactionId, {
+          adoptionStatus: status,
+          replyMessageId: sent.id,
+        })
+          .then(() => queryClient.invalidateQueries({ queryKey: ["ai-interactions", activeConversationId] }))
+          .catch(() => {});
+      }
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },
     onError: (err) => {
@@ -196,11 +215,13 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
     activeConversation?.status === "resolved" || activeConversation?.status === "closed";
 
   const queuedCount = conversations.filter((c) => c.status === "queued").length;
+  const botCount = conversations.filter((c) => c.status === "bot").length;
 
   const tabs: { id: FilterTab; label: string; count?: number }[] = [
     { id: "all", label: "全部", count: conversations.length },
     { id: "mine", label: "我的" },
-    { id: "queued", label: "排队池", count: queuedCount },
+    { id: "queued", label: "排队", count: queuedCount },
+    { id: "bot", label: "AI", count: botCount },
     { id: "resolved", label: "已解决" },
   ];
 
@@ -209,7 +230,7 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
       {/* 左栏：会话列表 */}
       <section className="col-span-12 flex flex-col border-r border-slate-200 bg-white md:col-span-4 lg:col-span-3">
         <div className="border-b border-slate-100 p-3">
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+          <div className="grid grid-cols-5 gap-1 rounded-lg bg-slate-100 p-1 text-xs">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
@@ -365,7 +386,7 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                   >
                     <UserCheck className="h-3.5 w-3.5" />
-                    认领会话
+                    {activeConversation.status === "bot" ? "接管会话" : "认领会话"}
                   </button>
                 )}
                 {!isClosed && (
@@ -381,6 +402,14 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                 )}
               </div>
             </div>
+
+            {/* AI 自动接待提示条 */}
+            {activeConversation.status === "bot" && (
+              <div className="flex items-center gap-2 border-b border-sky-100 bg-sky-50 px-5 py-2 text-xs text-sky-800">
+                <Bot className="h-3.5 w-3.5 shrink-0" />
+                <span>当前由 AI 自动接待中，点击右上角「接管会话」或直接发送消息即可随时切回人工接待。</span>
+              </div>
+            )}
 
             {/* 平台 48h 回复窗口提示条（微信/抖音/小红书渠道自动生效） */}
             {(activeConversation.replyDeadlineAt || activeConversation.replyQuotaRemaining !== null) && (
@@ -404,18 +433,27 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                 <div className="py-10 text-center text-xs text-slate-400">暂无消息记录</div>
               ) : (
                 activeMessages.map((msg) => {
-                  const isAgentSide = msg.senderType === "agent" || msg.senderType === "ai";
+                  const isAi = msg.senderType === "ai";
+                  const isAgentSide = msg.senderType === "agent" || isAi;
                   return (
                     <div
                       key={msg.id}
                       className={cn("flex flex-col", isAgentSide ? "items-end" : "items-start")}
                     >
+                      {isAi && (
+                        <span className="mb-1 inline-flex items-center gap-1 px-1 text-[10px] font-medium text-indigo-600">
+                          <Bot className="h-3 w-3" />
+                          AI 自动回复
+                        </span>
+                      )}
                       <div
                         className={cn(
                           "max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words shadow-2xs",
-                          isAgentSide
-                            ? "rounded-br-sm bg-slate-900 text-white"
-                            : "rounded-bl-sm border border-slate-200 bg-white text-slate-800",
+                          isAi
+                            ? "rounded-br-sm border border-indigo-200 bg-indigo-50 text-slate-800"
+                            : isAgentSide
+                              ? "rounded-br-sm bg-slate-900 text-white"
+                              : "rounded-bl-sm border border-slate-200 bg-white text-slate-800",
                         )}
                       >
                         {msg.content || "[非文本消息]"}
@@ -514,15 +552,20 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200 p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            AI 副驾驶与扩展插槽
-          </h3>
-          {registry.agentSidebarPanels.length === 0 ? (
-            <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              社区版侧栏插槽已就绪，后续可挂载 AI 推荐回复面板或企业版 CRM/订单扩展。
-            </p>
-          ) : (
+        <AiCopilotPanel
+          conversationId={activeConversationId}
+          isClosed={isClosed}
+          onAdoptToDraft={(text, interactionId) => {
+            setDraft(text);
+            adoptedRef.current = { interactionId, originalText: text };
+          }}
+        />
+
+        {registry.agentSidebarPanels.length > 0 && (
+          <div className="rounded-xl border border-slate-200 p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              扩展插件面板
+            </h3>
             <div className="mt-3 space-y-3">
               {registry.agentSidebarPanels.map((panel) => {
                 const PanelComponent = panel.component;
@@ -534,8 +577,8 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                 );
               })}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </aside>
     </div>
   );

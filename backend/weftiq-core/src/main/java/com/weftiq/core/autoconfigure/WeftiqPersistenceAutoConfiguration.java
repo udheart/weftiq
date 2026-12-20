@@ -6,19 +6,24 @@ import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.weftiq.core.agent.AgentService;
+import com.weftiq.core.ai.AiAssistantService;
+import com.weftiq.core.ai.AiAutoReplyTrigger;
 import com.weftiq.core.auth.AuthService;
 import com.weftiq.core.channel.ChannelService;
+import com.weftiq.core.config.WeftiqProperties;
 import com.weftiq.core.conversation.ConversationService;
 import com.weftiq.core.messaging.InboundMessageService;
 import com.weftiq.core.messaging.OutboundMessageService;
 import com.weftiq.core.persistence.handler.WeftiqMetaObjectHandler;
 import com.weftiq.core.persistence.mapper.AgentMapper;
+import com.weftiq.core.persistence.mapper.AiInteractionMapper;
 import com.weftiq.core.persistence.mapper.ChannelMapper;
 import com.weftiq.core.persistence.mapper.ConversationMapper;
 import com.weftiq.core.persistence.mapper.MessageMapper;
 import com.weftiq.core.persistence.mapper.VisitorIdentityMapper;
 import com.weftiq.core.persistence.mapper.VisitorMapper;
 import com.weftiq.core.routing.LeastLoadedRoutingStrategy;
+import com.weftiq.spi.AiCopilotProvider;
 import com.weftiq.spi.ChannelAdapter;
 import com.weftiq.spi.auth.AuthTokenService;
 import com.weftiq.spi.im.RealtimeEventPublisher;
@@ -95,6 +100,34 @@ public class WeftiqPersistenceAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(AiAssistantService.class)
+    public AiAssistantService aiAssistantService(
+            ObjectProvider<AiCopilotProvider> providers,
+            WeftiqProperties properties,
+            ConversationMapper conversationMapper,
+            MessageMapper messageMapper,
+            ChannelMapper channelMapper,
+            AiInteractionMapper aiInteractionMapper,
+            ConversationRoutingStrategy routingStrategy,
+            OutboundMessageService outboundMessageService,
+            RealtimeEventPublisher eventPublisher,
+            TransactionTemplate transactionTemplate
+    ) {
+        return new AiAssistantService(
+                providers.orderedStream().toList(),
+                properties,
+                conversationMapper,
+                messageMapper,
+                channelMapper,
+                aiInteractionMapper,
+                routingStrategy,
+                outboundMessageService,
+                eventPublisher,
+                transactionTemplate
+        );
+    }
+
+    @Bean
     @ConditionalOnMissingBean(InboundMessageService.class)
     public InboundMessageService inboundMessageService(
             ChannelMapper channelMapper,
@@ -104,7 +137,8 @@ public class WeftiqPersistenceAutoConfiguration {
             MessageMapper messageMapper,
             ConversationRoutingStrategy routingStrategy,
             RealtimeEventPublisher eventPublisher,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ObjectProvider<AiAutoReplyTrigger> aiAutoReplyTriggerProvider
     ) {
         return new InboundMessageService(
                 channelMapper,
@@ -114,7 +148,8 @@ public class WeftiqPersistenceAutoConfiguration {
                 messageMapper,
                 routingStrategy,
                 eventPublisher,
-                objectMapper
+                objectMapper,
+                aiAutoReplyTriggerProvider.getIfAvailable()
         );
     }
 

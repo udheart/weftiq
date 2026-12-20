@@ -26,7 +26,19 @@ weftiq:
   version: 0.1.0-SNAPSHOT
   auth:
     jwt-secret: ${WEFTIQ_JWT_SECRET:}
-    token-ttl-hours: ${WEFTIQ_TOKEN_TTL_HOURS:24}
+    token-ttl-hours: 24
+  ai:
+    enabled: false
+    base-url: https://api.deepseek.com/v1
+    api-key: ${WEFTIQ_AI_API_KEY:}
+    chat-model: deepseek-chat
+    embedding-base-url: ""
+    embedding-api-key: ${WEFTIQ_AI_EMBEDDING_API_KEY:}
+    embedding-model: ""
+    system-prompt: 你是织脉客服系统的专业智能客服助手。请基于对话上下文，用简洁、礼貌、准确的中文回答访客问题；如涉及具体订单、退款或无法确认的业务细节，请如实说明并引导转人工客服。
+    timeout-seconds: 30
+    max-context-messages: 12
+    handoff-keywords: 转人工,人工客服,投诉,找人工,真人客服
 
 management:
   endpoints:

@@ -1,6 +1,7 @@
 package com.weftiq.core.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.weftiq.core.ai.OpenAiCompatibleCopilotProvider;
 import com.weftiq.core.auth.HmacJwtTokenService;
 import com.weftiq.core.channel.WebWidgetChannelAdapter;
 import com.weftiq.core.config.WeftiqProperties;
@@ -59,6 +60,15 @@ public class WeftiqCoreAutoConfiguration {
     @ConditionalOnMissingBean(name = "webWidgetChannelAdapter")
     public ChannelAdapter webWidgetChannelAdapter(RealtimeEventPublisher realtimeEventPublisher) {
         return new WebWidgetChannelAdapter(realtimeEventPublisher);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "openAiCompatibleCopilotProvider")
+    public AiCopilotProvider openAiCompatibleCopilotProvider(
+            WeftiqProperties properties,
+            ObjectProvider<ObjectMapper> objectMapperProvider
+    ) {
+        return new OpenAiCompatibleCopilotProvider(properties, objectMapperProvider.getIfAvailable(ObjectMapper::new));
     }
 
     @Bean

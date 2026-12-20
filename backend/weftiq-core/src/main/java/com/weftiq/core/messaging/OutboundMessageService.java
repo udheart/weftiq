@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -77,11 +78,26 @@ public class OutboundMessageService {
     }
 
     public MessageEntity sendFromAgent(SendAgentMessageCommand command) {
-        PreparedOutbound prepared = transactionTemplate.execute(status -> prepareOutbound(command));
+        PreparedOutbound prepared = transactionTemplate.execute(status -> prepareAgentOutbound(command));
         if (prepared.deduplicated()) {
             return prepared.message();
         }
+        return deliverAndPublish(prepared);
+    }
 
+    /**
+     * 以 AI 助手身份发送回复并走统一出站通道投递至访客端。
+     * 当 requireBotStatus 为 true 且会话在推理期间已被人工接管或关闭时，安全放弃发送并返回 empty。
+     */
+    public Optional<MessageEntity> sendFromAi(SendAiMessageCommand command) {
+        PreparedOutbound prepared = transactionTemplate.execute(status -> prepareAiOutbound(command));
+        if (prepared == null) {
+            return Optional.empty();
+        }
+        return Optional.of(deliverAndPublish(prepared));
+    }
+
+    private MessageEntity deliverAndPublish(PreparedOutbound prepared) {
         ChannelAdapter adapter = adapterMap.get(prepared.channel().getChannelType());
         DeliveryResult deliveryResult;
         if (adapter == null) {
@@ -120,7 +136,7 @@ public class OutboundMessageService {
         return completed.message();
     }
 
-    private PreparedOutbound prepareOutbound(SendAgentMessageCommand command) {
+    private PreparedOutbound prepareAgentOutbound(SendAgentMessageCommand command) {
         AgentEntity agent = agentMapper.selectById(command.agentId());
         if (agent == null) {
             throw new WeftiqException(ErrorCode.AGENT_NOT_FOUND, "坐席账号不存在: " + command.agentId());
@@ -190,10 +206,13 @@ public class OutboundMessageService {
         message.setDeliveryStatus("pending");
         messageMapper.insert(message);
 
-        // 坐席直接回复排队中会话时，自动认领为接待中
-        if ("queued".equals(lockedConv.getStatus()) || lockedConv.getAssigneeAgentId() == null) {
+        // 坐席直接回复排队中或 AI 接待中的会话时，自动接管为人工接待
+        if ("queued".equals(lockedConv.getStatus())
+                || "bot".equals(lockedConv.getStatus())
+                || lockedConv.getAssigneeAgentId() == null) {
             lockedConv.setAssigneeAgentId(agent.getId());
             lockedConv.setStatus("open");
+            lockedConv.setHandlingMode("human");
         }
         if (lockedConv.getFirstResponseAt() == null) {
             lockedConv.setFirstResponseAt(message.getCreatedAt() != null ? message.getCreatedAt() : now);
@@ -223,6 +242,89 @@ public class OutboundMessageService {
                 agent.getId(),
                 msgType,
                 command.content(),
+                payload,
+                channelMeta
+        );
+
+        return new PreparedOutbound(lockedConv, channel, message, outbound, false);
+    }
+
+    private PreparedOutbound prepareAiOutbound(SendAiMessageCommand command) {
+        ConversationEntity lockedConv = conversationMapper.selectOne(
+                new LambdaQueryWrapper<ConversationEntity>()
+                        .eq(ConversationEntity::getId, command.conversationId())
+                        .last("FOR UPDATE")
+        );
+        if (lockedConv == null || "closed".equals(lockedConv.getStatus()) || "resolved".equals(lockedConv.getStatus())) {
+            return null;
+        }
+        if (command.requireBotStatus() && !"bot".equals(lockedConv.getStatus())) {
+            return null;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (lockedConv.getReplyDeadlineAt() != null && now.isAfter(lockedConv.getReplyDeadlineAt())) {
+            return null;
+        }
+        if (lockedConv.getReplyQuotaRemaining() != null && lockedConv.getReplyQuotaRemaining() <= 0) {
+            return null;
+        }
+
+        ChannelEntity channel = channelMapper.selectById(lockedConv.getChannelId());
+        if (channel == null || !Boolean.TRUE.equals(channel.getEnabled())) {
+            return null;
+        }
+
+        VisitorIdentityEntity identity = visitorIdentityMapper.selectOne(
+                new LambdaQueryWrapper<VisitorIdentityEntity>()
+                        .eq(VisitorIdentityEntity::getChannelId, channel.getId())
+                        .eq(VisitorIdentityEntity::getVisitorId, lockedConv.getVisitorId())
+                        .last("LIMIT 1")
+        );
+
+        String trimmedContent = command.content().trim();
+        TextPayload payload = new TextPayload(trimmedContent);
+        long nextSeq = (lockedConv.getLastSeq() != null ? lockedConv.getLastSeq() : 0L) + 1L;
+
+        MessageEntity message = new MessageEntity();
+        message.setConversationId(lockedConv.getId());
+        message.setSeq(nextSeq);
+        message.setSenderType("ai");
+        message.setSenderId(null);
+        message.setVisibility("public");
+        message.setMsgType("text");
+        message.setContent(trimmedContent);
+        message.setPayload(objectMapper.convertValue(payload, MAP_TYPE));
+        message.setDeliveryStatus("pending");
+        messageMapper.insert(message);
+
+        if (lockedConv.getFirstResponseAt() == null) {
+            lockedConv.setFirstResponseAt(message.getCreatedAt() != null ? message.getCreatedAt() : now);
+        }
+        lockedConv.setLastSeq(nextSeq);
+        lockedConv.setLastMessageId(message.getId());
+        lockedConv.setLastMessagePreview(buildPreview(MessageType.TEXT, trimmedContent));
+        lockedConv.setLastMessageAt(message.getCreatedAt() != null ? message.getCreatedAt() : now);
+        lockedConv.setUnreadVisitorCount((lockedConv.getUnreadVisitorCount() != null ? lockedConv.getUnreadVisitorCount() : 0) + 1);
+        conversationMapper.updateById(lockedConv);
+
+        Map<String, Object> channelMeta = identity != null && identity.getMeta() != null
+                ? new LinkedHashMap<>(identity.getMeta())
+                : new LinkedHashMap<>();
+        channelMeta.put("seq", nextSeq);
+        channelMeta.put("createdAt", message.getCreatedAt());
+
+        OutboundMessage outbound = new OutboundMessage(
+                message.getId(),
+                lockedConv.getId(),
+                channel.getId(),
+                channel.getChannelType(),
+                identity != null ? identity.getExternalUid() : null,
+                lockedConv.getExternalConversationId(),
+                SenderType.AI,
+                null,
+                MessageType.TEXT,
+                trimmedContent,
                 payload,
                 channelMeta
         );
@@ -277,6 +379,13 @@ public class OutboundMessageService {
             MessageType msgType,
             String content,
             MessagePayload payload
+    ) {
+    }
+
+    public record SendAiMessageCommand(
+            Long conversationId,
+            String content,
+            boolean requireBotStatus
     ) {
     }
 

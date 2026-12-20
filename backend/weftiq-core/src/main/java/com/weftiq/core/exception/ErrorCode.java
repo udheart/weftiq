@@ -31,7 +31,11 @@ public enum ErrorCode {
     CONVERSATION_NOT_FOUND("CONVERSATION_NOT_FOUND", 404, "会话不存在"),
     CONVERSATION_CLOSED("CONVERSATION_CLOSED", 409, "会话已关闭，无法继续发送消息"),
     REPLY_WINDOW_EXPIRED("REPLY_WINDOW_EXPIRED", 422, "已超出外部平台允许的回复时间窗口"),
-    REPLY_QUOTA_EXCEEDED("REPLY_QUOTA_EXCEEDED", 422, "已用尽外部平台允许的主动回复条数");
+    REPLY_QUOTA_EXCEEDED("REPLY_QUOTA_EXCEEDED", 422, "已用尽外部平台允许的主动回复条数"),
+
+    AI_NOT_CONFIGURED("AI_NOT_CONFIGURED", 503, "AI 模型尚未启用，请先在配置文件中开启 weftiq.ai.enabled 并填写模型参数"),
+    AI_PROVIDER_ERROR("AI_PROVIDER_ERROR", 502, "AI 模型调用失败，请稍后重试或检查模型配置"),
+    AI_INTERACTION_NOT_FOUND("AI_INTERACTION_NOT_FOUND", 404, "AI 交互记录不存在");
 
     private final String code;
     private final int httpStatus;

@@ -488,8 +488,10 @@ function WidgetApp({
             <div class="welcome">{welcome}</div>
             {messages.map((msg) => {
               const isVisitor = msg.senderType === "visitor";
+              const isAi = msg.senderType === "ai";
               return (
                 <div key={msg.id} class={`row ${isVisitor ? "visitor" : "agent"}`}>
+                  {isAi && <div class="meta">AI 智能助手</div>}
                   <div class="bubble">{msg.content}</div>
                   {msg.pending && <div class="meta">发送中...</div>}
                 </div>
