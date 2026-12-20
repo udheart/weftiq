@@ -7,7 +7,9 @@ const resources = {
       brand: "织脉 · Weftiq",
       subtitle: "全渠道即时通讯与人机协同坐席工作台",
       nav: {
+        overview: "今日概览",
         inbox: "会话工作台",
+        quickReplies: "快捷回复",
         channels: "渠道接入",
         agents: "坐席管理",
       },
@@ -40,7 +42,9 @@ const resources = {
       brand: "Weftiq",
       subtitle: "Omnichannel IM & AI-Human Support Console",
       nav: {
+        overview: "Overview",
         inbox: "Inbox",
+        quickReplies: "Quick Replies",
         channels: "Channels",
         agents: "Agents",
       },

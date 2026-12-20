@@ -11,6 +11,7 @@ export interface ConversationItemView {
   assigneeAgentId: string | null;
   status: string;
   handlingMode: string;
+  tags: string[];
   lastSeq: number;
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
@@ -99,4 +100,17 @@ export function resolveConversation(conversationId: string): Promise<unknown> {
   return apiRequest(`/api/v1/conversations/${conversationId}/resolve`, {
     method: "POST",
   });
+}
+
+export function updateConversationTags(
+  conversationId: string,
+  tags: string[],
+): Promise<{ conversationId: string; tags: string[] }> {
+  return apiRequest<{ conversationId: string; tags: string[] }>(
+    `/api/v1/conversations/${conversationId}/tags`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ tags }),
+    },
+  );
 }

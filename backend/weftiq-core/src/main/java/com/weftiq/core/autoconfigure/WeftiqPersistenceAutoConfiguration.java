@@ -13,6 +13,7 @@ import com.weftiq.core.channel.ChannelService;
 import com.weftiq.core.channel.WebhookChannelAdapter;
 import com.weftiq.core.config.WeftiqProperties;
 import com.weftiq.core.conversation.ConversationService;
+import com.weftiq.core.dashboard.DashboardService;
 import com.weftiq.core.messaging.InboundMessageService;
 import com.weftiq.core.messaging.OutboundMessageService;
 import com.weftiq.core.persistence.handler.WeftiqMetaObjectHandler;
@@ -21,8 +22,10 @@ import com.weftiq.core.persistence.mapper.AiInteractionMapper;
 import com.weftiq.core.persistence.mapper.ChannelMapper;
 import com.weftiq.core.persistence.mapper.ConversationMapper;
 import com.weftiq.core.persistence.mapper.MessageMapper;
+import com.weftiq.core.persistence.mapper.QuickReplyMapper;
 import com.weftiq.core.persistence.mapper.VisitorIdentityMapper;
 import com.weftiq.core.persistence.mapper.VisitorMapper;
+import com.weftiq.core.quickreply.QuickReplyService;
 import com.weftiq.core.routing.LeastLoadedRoutingStrategy;
 import com.weftiq.spi.AiCopilotProvider;
 import com.weftiq.spi.ChannelAdapter;
@@ -205,6 +208,30 @@ public class WeftiqPersistenceAutoConfiguration {
                 channelMapper,
                 agentMapper,
                 eventPublisher
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(QuickReplyService.class)
+    public QuickReplyService quickReplyService(QuickReplyMapper quickReplyMapper) {
+        return new QuickReplyService(quickReplyMapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(DashboardService.class)
+    public DashboardService dashboardService(
+            ConversationMapper conversationMapper,
+            MessageMapper messageMapper,
+            AgentMapper agentMapper,
+            ChannelMapper channelMapper,
+            AiInteractionMapper aiInteractionMapper
+    ) {
+        return new DashboardService(
+                conversationMapper,
+                messageMapper,
+                agentMapper,
+                channelMapper,
+                aiInteractionMapper
         );
     }
 }

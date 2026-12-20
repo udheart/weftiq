@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPluginRegistry, type WeftiqPlugin, type WeftiqPluginRegistry } from "@weftiq/plugin-api";
-import { Globe, KeyRound, LogOut, MessageSquare, Plug, RefreshCw, Users } from "lucide-react";
+import {
+  BarChart3,
+  Bell,
+  BellOff,
+  Globe,
+  KeyRound,
+  LogOut,
+  MessageSquare,
+  Plug,
+  RefreshCw,
+  Users,
+  Zap,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { updateAgentStatus, type AgentStatus } from "./api/agents";
@@ -10,11 +22,18 @@ import { setUnauthorizedListener } from "./api/client";
 import { fetchSystemInfo } from "./api/system";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import { useAgentWebSocket } from "./hooks/useAgentWebSocket";
+import {
+  isSoundEnabled,
+  requestDesktopNotificationPermission,
+  setSoundEnabled,
+} from "./lib/notification";
 import { cn } from "./lib/utils";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { InboxPage } from "./pages/InboxPage";
 import { LoginPage } from "./pages/LoginPage";
+import { OverviewPage } from "./pages/OverviewPage";
+import { QuickRepliesPage } from "./pages/QuickRepliesPage";
 import { SetupPage } from "./pages/SetupPage";
 import { useWorkspaceStore } from "./stores/useWorkspaceStore";
 
@@ -31,6 +50,7 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
   const setAgentStatus = useWorkspaceStore((state) => state.setAgentStatus);
   const clearAuthSession = useWorkspaceStore((state) => state.clearAuthSession);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
 
   const { data: systemInfo, isError } = useQuery({
     queryKey: ["system-info"],
@@ -73,6 +93,15 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
     void i18n.changeLanguage(i18n.language === "zh-CN" ? "en-US" : "zh-CN");
   };
 
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
+    if (next) {
+      requestDesktopNotificationPermission();
+    }
+  };
+
   const statuses: AgentStatus[] = ["online", "busy", "offline"];
 
   return (
@@ -88,6 +117,18 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
 
         <nav className="flex-1 space-y-1">
           <NavLink
+            to="/overview"
+            className={({ isActive }) =>
+              cn(
+                "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100",
+              )
+            }
+          >
+            <BarChart3 className="h-4 w-4" />
+            {t("nav.overview")}
+          </NavLink>
+          <NavLink
             to="/inbox"
             className={({ isActive }) =>
               cn(
@@ -98,6 +139,18 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
           >
             <MessageSquare className="h-4 w-4" />
             {t("nav.inbox")}
+          </NavLink>
+          <NavLink
+            to="/quick-replies"
+            className={({ isActive }) =>
+              cn(
+                "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100",
+              )
+            }
+          >
+            <Zap className="h-4 w-4" />
+            {t("nav.quickReplies")}
           </NavLink>
           <NavLink
             to="/channels"
@@ -206,6 +259,20 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
 
             <button
               type="button"
+              onClick={toggleSound}
+              title={soundOn ? "新消息声音与桌面提醒已开启" : "提醒已静音"}
+              className={cn(
+                "inline-flex items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium",
+                soundOn
+                  ? "border-slate-200 text-slate-700 hover:bg-slate-50"
+                  : "border-slate-200 bg-slate-100 text-slate-400 hover:bg-slate-200",
+              )}
+            >
+              {soundOn ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setPasswordModalOpen(true)}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
             >
@@ -239,7 +306,9 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
             <Route path="/" element={<Navigate to="/inbox" replace />} />
             <Route path="/login" element={<Navigate to="/inbox" replace />} />
             <Route path="/setup" element={<Navigate to="/inbox" replace />} />
+            <Route path="/overview" element={<OverviewPage />} />
             <Route path="/inbox" element={<InboxPage registry={registry} />} />
+            <Route path="/quick-replies" element={<QuickRepliesPage />} />
             <Route path="/channels" element={<ChannelsPage />} />
             <Route path="/agents" element={<AgentsPage />} />
             {registry.routes.map((route) => {

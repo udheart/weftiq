@@ -29,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -91,6 +92,21 @@ public class ConversationController {
     public ConversationEventPayload resolve(@PathVariable("id") Long id) {
         ConversationEntity updated = conversationService.resolveConversation(id);
         return RealtimeEventPayloads.toConversationPayload(updated);
+    }
+
+    @PutMapping("/{id}/tags")
+    public ConversationTagsView updateTags(
+            @PathVariable("id") Long id,
+            @RequestBody(required = false) UpdateTagsRequest request
+    ) {
+        ConversationEntity updated = conversationService.updateTags(
+                id,
+                request != null ? request.tags() : List.of()
+        );
+        return new ConversationTagsView(
+                String.valueOf(updated.getId()),
+                updated.getTags() != null ? updated.getTags() : List.of()
+        );
     }
 
     @GetMapping("/{id}/messages")
@@ -179,6 +195,12 @@ public class ConversationController {
     public record AssignConversationRequest(Long agentId) {
     }
 
+    public record UpdateTagsRequest(List<String> tags) {
+    }
+
+    public record ConversationTagsView(String conversationId, List<String> tags) {
+    }
+
     public record SendAgentMessageRequest(
             @Size(max = 64) String clientMsgId,
             @Size(max = 16) String msgType,
@@ -201,6 +223,7 @@ public class ConversationController {
             String assigneeAgentId,
             String status,
             String handlingMode,
+            List<String> tags,
             Long lastSeq,
             String lastMessagePreview,
             LocalDateTime lastMessageAt,
@@ -224,6 +247,7 @@ public class ConversationController {
                     conv.getAssigneeAgentId() != null ? String.valueOf(conv.getAssigneeAgentId()) : null,
                     conv.getStatus(),
                     conv.getHandlingMode(),
+                    conv.getTags() != null ? conv.getTags() : List.of(),
                     conv.getLastSeq(),
                     conv.getLastMessagePreview(),
                     conv.getLastMessageAt(),

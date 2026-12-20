@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { listConversationMessages, type MessageView } from "../api/conversations";
+import { notifyVisitorMessage } from "../lib/notification";
 import { useWorkspaceStore } from "../stores/useWorkspaceStore";
 
 interface WsFrame {
@@ -101,8 +102,13 @@ export function useAgentWebSocket(token: string | null) {
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
           if (frame.type === "message.created" && frame.data) {
-            upsertMessage(frame.data as MessageView);
+            const incoming = frame.data as MessageView;
+            upsertMessage(incoming);
+            if (incoming.senderType === "visitor") {
+              notifyVisitorMessage(incoming.content || "[新附件消息]");
+            }
             void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+            void queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] });
           } else if (frame.type === "message.status_updated" && frame.data) {
             const statusData = frame.data as MessageStatusData;
             updateMessageStatus(

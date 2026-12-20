@@ -40,7 +40,10 @@ public enum ErrorCode {
     MEDIA_INVALID_TYPE("MEDIA_INVALID_TYPE", 400, "不支持的文件类型"),
     MEDIA_TOO_LARGE("MEDIA_TOO_LARGE", 400, "上传文件体积超出限制"),
     MEDIA_NOT_FOUND("MEDIA_NOT_FOUND", 404, "请求的文件资源不存在"),
-    WEBHOOK_SIGNATURE_INVALID("WEBHOOK_SIGNATURE_INVALID", 401, "Webhook 签名校验未通过");
+    WEBHOOK_SIGNATURE_INVALID("WEBHOOK_SIGNATURE_INVALID", 401, "Webhook 签名校验未通过"),
+
+    QUICK_REPLY_NOT_FOUND("QUICK_REPLY_NOT_FOUND", 404, "快捷回复不存在"),
+    QUICK_REPLY_SHORTCUT_EXISTS("QUICK_REPLY_SHORTCUT_EXISTS", 409, "快捷码已存在，请更换其他快捷码");
 
     private final String code;
     private final int httpStatus;

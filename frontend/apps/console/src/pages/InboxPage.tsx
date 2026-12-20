@@ -13,7 +13,10 @@ import {
   MessageSquare,
   Paperclip,
   Send,
+  Tag,
   UserCheck,
+  X,
+  Zap,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { updateAiAdoption } from "../api/ai";
@@ -25,10 +28,12 @@ import {
   markConversationRead,
   resolveConversation,
   sendAgentMessage,
+  updateConversationTags,
   type ConversationItemView,
   type SendAgentMessagePayload,
 } from "../api/conversations";
 import { uploadAgentMedia } from "../api/media";
+import { listQuickReplies } from "../api/quickReplies";
 import { AiCopilotPanel } from "../components/AiCopilotPanel";
 import { cn } from "../lib/utils";
 import { useWorkspaceStore } from "../stores/useWorkspaceStore";
@@ -86,6 +91,8 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const [sendError, setSendError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [quickPickerOpen, setQuickPickerOpen] = useState(false);
+  const [tagDraft, setTagDraft] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const adoptedRef = useRef<{ interactionId: string; originalText: string } | null>(null);
@@ -95,6 +102,26 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
     queryFn: () => listConversations({ limit: 80 }),
     refetchInterval: 15_000,
   });
+
+  const { data: quickReplies = [] } = useQuery({
+    queryKey: ["quick-replies", ""],
+    queryFn: () => listQuickReplies(),
+    staleTime: 30_000,
+  });
+
+  const slashQuery = draft.startsWith("/") ? draft.slice(1).trim().toLowerCase() : null;
+  const matchedQuickReplies = useMemo(() => {
+    const q = slashQuery ?? "";
+    if (!q) return quickReplies.slice(0, 8);
+    return quickReplies
+      .filter(
+        (item) =>
+          item.shortcut.toLowerCase().includes(q) ||
+          item.title.toLowerCase().includes(q) ||
+          item.content.toLowerCase().includes(q),
+      )
+      .slice(0, 8);
+  }, [quickReplies, slashQuery]);
 
   const filteredConversations = useMemo(() => {
     return conversations.filter((item) => {
@@ -215,6 +242,38 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },
   });
+
+  const tagsMutation = useMutation({
+    mutationFn: ({ conversationId, tags }: { conversationId: string; tags: string[] }) =>
+      updateConversationTags(conversationId, tags),
+    onSuccess: () => {
+      setTagDraft("");
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
+
+  const handleAddTag = () => {
+    if (!activeConversation) return;
+    const cleaned = tagDraft.trim();
+    if (!cleaned) return;
+    const currentTags = activeConversation.tags ?? [];
+    if (currentTags.includes(cleaned)) {
+      setTagDraft("");
+      return;
+    }
+    tagsMutation.mutate({
+      conversationId: activeConversation.id,
+      tags: [...currentTags, cleaned],
+    });
+  };
+
+  const handleRemoveTag = (tagToRemove: string) => {
+    if (!activeConversation) return;
+    tagsMutation.mutate({
+      conversationId: activeConversation.id,
+      tags: (activeConversation.tags ?? []).filter((item) => item !== tagToRemove),
+    });
+  };
 
   const handleSend = () => {
     const trimmed = draft.trim();
@@ -388,7 +447,7 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                         </span>
                       )}
                     </div>
-                    <div className="mt-1.5 flex items-center gap-1.5">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
                         {CHANNEL_LABELS[conv.channelType ?? ""] ?? conv.channelName ?? "未知渠道"}
                       </span>
@@ -400,6 +459,14 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                       >
                         {statusMeta.label}
                       </span>
+                      {(conv.tags ?? []).slice(0, 2).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-700"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
                     </div>
                   </div>
                 </button>
@@ -570,7 +637,50 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
             </div>
 
             {/* 底部消息输入区 */}
-            <div className="border-t border-slate-200 bg-white p-4">
+            <div className="relative border-t border-slate-200 bg-white p-4">
+              {(quickPickerOpen || slashQuery !== null) && !isClosed && (
+                <div className="absolute bottom-full left-4 right-4 z-20 mb-2 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+                  <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] font-medium text-slate-400">
+                    <span>
+                      快捷回复{slashQuery ? `（匹配 /${slashQuery}）` : "（输入 / 可快速过滤）"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuickPickerOpen(false)}
+                      className="rounded p-0.5 hover:bg-slate-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {matchedQuickReplies.length === 0 ? (
+                    <div className="px-2 py-3 text-center text-xs text-slate-400">
+                      暂无匹配快捷回复，可前往「快捷回复」菜单维护常用话术
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {matchedQuickReplies.map((qr) => (
+                        <button
+                          key={qr.id}
+                          type="button"
+                          onClick={() => {
+                            setDraft(qr.content);
+                            setQuickPickerOpen(false);
+                          }}
+                          className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50"
+                        >
+                          <code className="mt-0.5 shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">
+                            /{qr.shortcut}
+                          </code>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-medium text-slate-800">{qr.title}</div>
+                            <div className="truncate text-[11px] text-slate-500">{qr.content}</div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {sendError && (
                 <div className="mb-2 flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0" />
@@ -592,6 +702,18 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Paperclip className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title="快捷回复短语（或输入 / 触发）"
+                  disabled={isClosed || !currentAgentId}
+                  onClick={() => setQuickPickerOpen((prev) => !prev)}
+                  className={cn(
+                    "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40",
+                    quickPickerOpen ? "border-slate-900 bg-slate-100" : "border-slate-200 bg-white",
+                  )}
+                >
+                  <Zap className="h-4 w-4" />
                 </button>
                 <textarea
                   rows={2}
@@ -655,6 +777,51 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
               <div className="flex justify-between gap-2">
                 <dt className="text-slate-400">当前消息数</dt>
                 <dd className="font-medium text-slate-800">{activeConversation.lastSeq}</dd>
+              </div>
+              <div className="border-t border-slate-100 pt-2.5">
+                <div className="mb-2 flex items-center gap-1 text-slate-400">
+                  <Tag className="h-3 w-3" />
+                  <span>会话标签</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(activeConversation.tags ?? []).map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700"
+                    >
+                      #{tag}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveTag(tag)}
+                        className="rounded-full hover:bg-indigo-100"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-2 flex gap-1.5">
+                  <input
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddTag();
+                      }
+                    }}
+                    placeholder="添加标签，按 Enter..."
+                    className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-slate-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={!tagDraft.trim() || tagsMutation.isPending}
+                    onClick={handleAddTag}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    添加
+                  </button>
+                </div>
               </div>
             </dl>
           ) : (

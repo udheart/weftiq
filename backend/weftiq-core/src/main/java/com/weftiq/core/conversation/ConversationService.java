@@ -19,6 +19,8 @@ import com.weftiq.core.persistence.mapper.VisitorMapper;
 import com.weftiq.spi.im.RealtimeEvent;
 import com.weftiq.spi.im.RealtimeEventPublisher;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -180,6 +182,39 @@ public class ConversationService {
         conv.setStatus("resolved");
         conv.setResolvedAt(LocalDateTime.now());
         conv.setUnreadAgentCount(0);
+        conversationMapper.updateById(conv);
+
+        eventPublisher.publishToAgents(
+                null,
+                new RealtimeEvent("conversation.updated", RealtimeEventPayloads.toConversationPayload(conv))
+        );
+        return conv;
+    }
+
+    /**
+     * 更新会话标签列表（自动去重与空白清洗，单会话最多 10 个标签）。
+     */
+    @Transactional
+    public ConversationEntity updateTags(Long conversationId, List<String> rawTags) {
+        LinkedHashSet<String> sanitized = new LinkedHashSet<>();
+        if (rawTags != null) {
+            for (String raw : rawTags) {
+                if (raw == null || raw.isBlank()) {
+                    continue;
+                }
+                String tag = raw.trim();
+                if (tag.length() > 24) {
+                    throw new WeftiqException(ErrorCode.VALIDATION_ERROR, "单个会话标签长度不能超过 24 个字符");
+                }
+                sanitized.add(tag);
+            }
+        }
+        if (sanitized.size() > 10) {
+            throw new WeftiqException(ErrorCode.VALIDATION_ERROR, "单个会话最多只能添加 10 个标签");
+        }
+
+        ConversationEntity conv = lockConversation(conversationId);
+        conv.setTags(new ArrayList<>(sanitized));
         conversationMapper.updateById(conv);
 
         eventPublisher.publishToAgents(

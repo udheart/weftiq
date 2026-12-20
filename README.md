@@ -5,8 +5,9 @@
 ## 核心能力（Community Edition）
 
 - **全渠道统一入出站引擎**：标准化 `InboundMessage` / `OutboundMessage` 流水线，内置幂等防重、访客解析、会话序号递增、48h 回复窗口校验与最小负载坐席分配。
-- **网站客服浮窗（`@weftiq/widget`）**：Preact + Shadow DOM 样式隔离（gzip 约 9 kB），支持断线增量补拉、动态拉取渠道欢迎语，一行 `<script>` 即可嵌入任意官网。
-- **实时坐席工作台（`@weftiq/console`）**：三栏收件箱、双向 WebSocket 实时收发、排队认领、渠道与坐席管理、中英双语切换。
+- **网站客服浮窗（`@weftiq/widget`）**：Preact + Shadow DOM 样式隔离（gzip 约 10 kB），支持断线增量补拉、动态拉取渠道欢迎语、图片/文件上传，一行 `<script>` 即可嵌入任意官网。
+- **实时坐席工作台（`@weftiq/console`）**：今日运营概览看板、三栏收件箱、双向 WebSocket 实时收发、图片/文件富媒体与截图粘贴、快捷回复（`/` 触发）、会话标签、新消息提示音与后台桌面通知、渠道与坐席管理、中英双语切换。
+- **开放自定义 Webhook 渠道**：标准化入站接收接口与出站回调适配器，支持 `X-Weftiq-Signature`（HMAC-SHA256）双向验签，便于开发者接入自有 App、H5 或业务系统。
 - **认证与权限体系**：空库首次访问 `/setup` 一次性初始化超级管理员、无状态 HS256 JWT 认证、管理员/坐席角色隔离、停用账号令牌即时失效、坐席改密与管理员重置密码。
 - **AI 协同与坐席 Copilot**：兼容 OpenAI 协议（DeepSeek / 通义千问 / OpenAI / Ollama 等），支持坐席侧边栏 SSE 逐字流式推荐回复与采纳统计、渠道 `auto_reply` 自动接待及关键词/异常兜底转人工。
 
@@ -111,9 +112,26 @@ pnpm dev:console   # 坐席工作台（http://127.0.0.1:5173，自动代理 /api
 pnpm dev:widget    # 访客浮窗测试页（http://127.0.0.1:5174）
 ```
 
+## 开放 Webhook 渠道接入示例
+
+在工作台「渠道接入」新建 `webhook` 类型渠道（配置出站 `callbackUrl` 与可选签名密钥 `webhookSecret`）后：
+
+- **外部系统推送消息入站**：`POST /api/v1/webhooks/{channelKey}/inbound`
+  - 若配置了 `webhookSecret`，请求头需携带 `X-Weftiq-Signature: sha256=<HMAC_SHA256_HEX(secret, rawBody)>`。
+  ```json
+  {
+    "externalUserId": "user-10086",
+    "externalMsgId": "ext-msg-001",
+    "msgType": "text",
+    "content": "您好，想咨询一下发货进度",
+    "visitor": { "displayName": "王先生" }
+  }
+  ```
+- **坐席/AI 回复出站回调**：系统将自动以 `POST` 方式推送标准化 JSON（附带 `X-Weftiq-Signature`）至渠道配置的 `callbackUrl`，支持 `text / image / file` 消息类型。
+
 ## CE / EE 双仓库扩展机制
 
-- **后端扩展**：私有库引入 `weftiq-spi` 与 `weftiq-core` 作为 Maven 依赖，通过实现 `WeftiqExtension`、`ChannelAdapter`、`AiCopilotProvider`、`AuthTokenService` 或覆盖 `@ConditionalOnMissingBean` Bean 装配企业级能力，无需修改社区版源码。
+- **后端扩展**：私有库引入 `weftiq-spi` 与 `weftiq-core` 作为 Maven 依赖，通过实现 `WeftiqExtension`、`ChannelAdapter`、`AiCopilotProvider`、`AuthTokenService`、`MediaStorageProvider` 或覆盖 `@ConditionalOnMissingBean` Bean 装配企业级能力，无需修改社区版源码。
 - **前端扩展**：私有库引入 `@weftiq/plugin-api` 与坐席工作台外壳，通过 `registerPlugin(...)` 注册扩展路由、导航菜单与坐席侧边栏面板。
 
 ## 开源协议
