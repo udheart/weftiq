@@ -1,8 +1,5 @@
 # 织脉 · Weftiq
 
-> 编织全渠道对话，让人机协同如脉搏般自然  
-> Weave every channel. Sync human and AI in real time.
-
 **Weftiq（织脉）** 是一款面向 Open-Core 模式的高并发全渠道即时通讯与 AI-人工协同客服引擎。本仓库为 **Weftiq Community Edition（社区版）**，提供完整核心引擎与标准化扩展契约，便于社区二次开发以及企业版（`weftiq-ee`）无侵入扩展。
 
 ## 技术栈
