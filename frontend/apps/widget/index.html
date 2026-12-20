@@ -3,11 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Weftiq Widget Preview</title>
+    <title>织脉 · Weftiq 访客端预览</title>
   </head>
-  <body style="font-family: system-ui, sans-serif; padding: 32px; background: #f8fafc;">
-    <h1>Weftiq Visitor Widget Preview</h1>
-    <p>右下角浮窗运行在 Shadow DOM 中，与宿主页面样式完全隔离。</p>
+  <body style="font-family: system-ui, sans-serif; padding: 36px; background: #f8fafc; color: #0f172a; line-height: 1.6;">
+    <div style="max-width: 640px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px;">
+      <h1 style="margin: 0 0 8px; font-size: 20px;">织脉 · Weftiq 访客端浮窗联调页</h1>
+      <p style="margin: 0 0 16px; font-size: 13px; color: #475569;">
+        右下角聊天浮窗运行在独立 Shadow DOM 中，与当前页面样式完全隔离。支持通过 URL 参数 <code>?channelKey=xxx</code> 指定渠道标识。
+      </p>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px;">
+        <label>渠道标识：</label>
+        <input id="channel-input" type="text" style="padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px;" />
+        <label>访客昵称：</label>
+        <input id="name-input" type="text" placeholder="可选" style="padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; width: 120px;" />
+        <button id="apply-btn" type="button" style="padding: 6px 14px; border: none; border-radius: 8px; background: #0f172a; color: #fff; cursor: pointer;">切换挂载</button>
+        <button id="new-visitor-btn" type="button" style="padding: 6px 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; cursor: pointer;">模拟新访客</button>
+      </div>
+    </div>
     <script type="module" src="/src/dev.ts"></script>
   </body>
 </html>

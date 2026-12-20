@@ -1,0 +1,137 @@
+import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { listConversationMessages, type MessageView } from "../api/conversations";
+import { useWorkspaceStore } from "../stores/useWorkspaceStore";
+
+interface WsFrame {
+  type: string;
+  data?: unknown;
+}
+
+interface MessageStatusData {
+  messageId: string;
+  conversationId: string;
+  deliveryStatus: "pending" | "sent" | "failed";
+  failureReason: string | null;
+}
+
+/**
+ * 坐席端实时 WebSocket 维护钩子：自动心跳、指数退避重连及断线增量补拉消息。
+ */
+export function useAgentWebSocket(agentId: string | null) {
+  const queryClient = useQueryClient();
+  const setWsState = useWorkspaceStore((state) => state.setWsState);
+  const upsertMessage = useWorkspaceStore((state) => state.upsertMessage);
+  const updateMessageStatus = useWorkspaceStore((state) => state.updateMessageStatus);
+  const setConversationMessages = useWorkspaceStore((state) => state.setConversationMessages);
+  const hasConnectedOnceRef = useRef(false);
+
+  useEffect(() => {
+    if (!agentId) {
+      setWsState("disconnected");
+      return;
+    }
+
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let heartbeatTimer: number | null = null;
+    let reconnectTimer: number | null = null;
+    let reconnectAttempt = 0;
+
+    const clearTimers = () => {
+      if (heartbeatTimer !== null) {
+        window.clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const syncActiveConversationDelta = async () => {
+      const { activeConversationId, messagesByConversation } = useWorkspaceStore.getState();
+      if (!activeConversationId) return;
+      const list = messagesByConversation[activeConversationId] ?? [];
+      const lastSeq = list.length > 0 ? list[list.length - 1].seq : 0;
+      try {
+        const delta = await listConversationMessages(activeConversationId, lastSeq);
+        if (delta.length > 0) {
+          setConversationMessages(activeConversationId, delta);
+        }
+      } catch {
+        // 忽略临时补拉失败，下一次重连或点击会重试
+      }
+    };
+
+    const connect = () => {
+      if (disposed) return;
+      setWsState("connecting");
+
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${protocol}//${window.location.host}/ws/agent?agentId=${encodeURIComponent(agentId)}`;
+      socket = new WebSocket(url);
+
+      socket.onopen = () => {
+        if (disposed) return;
+        reconnectAttempt = 0;
+        setWsState("connected");
+        void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+        if (hasConnectedOnceRef.current) {
+          void syncActiveConversationDelta();
+        }
+        hasConnectedOnceRef.current = true;
+
+        heartbeatTimer = window.setInterval(() => {
+          if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 25_000);
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const frame = JSON.parse(String(event.data)) as WsFrame;
+          if (frame.type === "message.created" && frame.data) {
+            upsertMessage(frame.data as MessageView);
+            void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          } else if (frame.type === "message.status_updated" && frame.data) {
+            const statusData = frame.data as MessageStatusData;
+            updateMessageStatus(
+              statusData.conversationId,
+              statusData.messageId,
+              statusData.deliveryStatus,
+              statusData.failureReason,
+            );
+          } else if (frame.type === "conversation.updated") {
+            void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          }
+        } catch {
+          // 忽略无法解析的帧
+        }
+      };
+
+      socket.onclose = () => {
+        clearTimers();
+        if (disposed) return;
+        setWsState("disconnected");
+        const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 15_000);
+        reconnectAttempt += 1;
+        reconnectTimer = window.setTimeout(connect, delayMs);
+      };
+
+      socket.onerror = () => {
+        socket?.close();
+      };
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      clearTimers();
+      socket?.close();
+      setWsState("disconnected");
+    };
+  }, [agentId, queryClient, setConversationMessages, setWsState, updateMessageStatus, upsertMessage]);
+}

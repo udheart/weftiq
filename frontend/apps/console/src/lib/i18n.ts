@@ -9,27 +9,22 @@ const resources = {
       nav: {
         inbox: "会话工作台",
         channels: "渠道接入",
+        agents: "坐席管理",
       },
       status: {
         online: "在线接待",
         busy: "忙碌",
         offline: "离线",
       },
+      ws: {
+        connected: "实时通道已连接",
+        connecting: "实时通道连接中...",
+        disconnected: "实时通道未连接",
+      },
       system: {
         connected: "后端已连接",
         disconnected: "等待后端服务 (localhost:8080)",
-        channels: "已启用渠道",
         extensions: "已加载扩展",
-      },
-      inbox: {
-        title: "实时会话队列",
-        empty: "当前暂无访客会话，等待接入 WebSocket / 全渠道消息。",
-        copilotTitle: "AI 协同与扩展插槽",
-        copilotEmpty: "社区版默认插槽已就绪，可通过 @weftiq/plugin-api 注册 AI 辅助或企业版面板。",
-      },
-      channels: {
-        title: "全渠道连接器",
-        description: "社区版内置 Web Widget 渠道，其他渠道通过 weftiq-spi 扩展注册。",
       },
     },
   },
@@ -40,27 +35,22 @@ const resources = {
       nav: {
         inbox: "Inbox",
         channels: "Channels",
+        agents: "Agents",
       },
       status: {
         online: "Online",
         busy: "Busy",
         offline: "Offline",
       },
+      ws: {
+        connected: "WS Connected",
+        connecting: "WS Connecting...",
+        disconnected: "WS Disconnected",
+      },
       system: {
         connected: "Backend Connected",
         disconnected: "Waiting for backend (localhost:8080)",
-        channels: "Active Channels",
         extensions: "Loaded Extensions",
-      },
-      inbox: {
-        title: "Live Conversations",
-        empty: "No active conversations yet. Ready for WebSocket and omnichannel events.",
-        copilotTitle: "AI Copilot & Extension Slots",
-        copilotEmpty: "CE sidebar slot ready. Register AI copilot or EE panels via @weftiq/plugin-api.",
-      },
-      channels: {
-        title: "Omnichannel Adapters",
-        description: "Web Widget ships with CE. Additional channels register via weftiq-spi.",
       },
     },
   },
