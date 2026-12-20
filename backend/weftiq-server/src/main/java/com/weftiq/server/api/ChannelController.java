@@ -3,6 +3,7 @@ package com.weftiq.server.api;
 import com.weftiq.core.channel.ChannelService;
 import com.weftiq.core.channel.ChannelService.CreateChannelCommand;
 import com.weftiq.core.persistence.entity.ChannelEntity;
+import com.weftiq.server.auth.RequireRole;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -35,6 +36,7 @@ public class ChannelController {
     }
 
     @PostMapping
+    @RequireRole("admin")
     @ResponseStatus(HttpStatus.CREATED)
     public ChannelView createChannel(@Valid @RequestBody CreateChannelRequest request) {
         ChannelEntity created = channelService.createChannel(new CreateChannelCommand(

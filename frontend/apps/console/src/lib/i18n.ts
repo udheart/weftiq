@@ -16,6 +16,13 @@ const resources = {
         busy: "忙碌",
         offline: "离线",
       },
+      role: {
+        admin: "管理员",
+        agent: "坐席",
+      },
+      auth: {
+        logout: "退出",
+      },
       ws: {
         connected: "实时通道已连接",
         connecting: "实时通道连接中...",
@@ -41,6 +48,13 @@ const resources = {
         online: "Online",
         busy: "Busy",
         offline: "Offline",
+      },
+      role: {
+        admin: "Admin",
+        agent: "Agent",
+      },
+      auth: {
+        logout: "Logout",
       },
       ws: {
         connected: "WS Connected",

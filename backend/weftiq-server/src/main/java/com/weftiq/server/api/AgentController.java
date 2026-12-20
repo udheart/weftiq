@@ -2,12 +2,18 @@ package com.weftiq.server.api;
 
 import com.weftiq.core.agent.AgentService;
 import com.weftiq.core.agent.AgentService.CreateAgentCommand;
+import com.weftiq.core.exception.ErrorCode;
+import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.persistence.entity.AgentEntity;
+import com.weftiq.server.auth.AuthContext;
+import com.weftiq.server.auth.RequireRole;
+import com.weftiq.server.ws.WebSocketSessionRegistry;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -28,9 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AgentController {
 
     private final AgentService agentService;
+    private final WebSocketSessionRegistry sessionRegistry;
 
-    public AgentController(AgentService agentService) {
+    public AgentController(AgentService agentService, WebSocketSessionRegistry sessionRegistry) {
         this.agentService = agentService;
+        this.sessionRegistry = sessionRegistry;
     }
 
     @GetMapping
@@ -39,6 +47,7 @@ public class AgentController {
     }
 
     @PostMapping
+    @RequireRole("admin")
     @ResponseStatus(HttpStatus.CREATED)
     public AgentView createAgent(@Valid @RequestBody CreateAgentRequest request) {
         AgentEntity created = agentService.createAgent(new CreateAgentCommand(
@@ -58,7 +67,28 @@ public class AgentController {
             @PathVariable("id") Long id,
             @Valid @RequestBody UpdateAgentStatusRequest request
     ) {
+        AgentEntity current = AuthContext.requireCurrentAgent();
+        if (!current.getId().equals(id) && !"admin".equals(current.getRole())) {
+            throw new WeftiqException(ErrorCode.FORBIDDEN, "仅允许修改本人或由管理员调整坐席在线状态");
+        }
         return AgentView.from(agentService.updateOnlineStatus(id, request.onlineStatus()));
+    }
+
+    @PatchMapping("/{id}/enabled")
+    @RequireRole("admin")
+    public AgentView updateEnabled(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody UpdateAgentEnabledRequest request
+    ) {
+        AgentEntity current = AuthContext.requireCurrentAgent();
+        if (current.getId().equals(id) && !Boolean.TRUE.equals(request.enabled())) {
+            throw new WeftiqException(ErrorCode.BAD_REQUEST, "不能停用当前登录的管理员账号");
+        }
+        AgentEntity updated = agentService.updateEnabled(id, Boolean.TRUE.equals(request.enabled()));
+        if (!Boolean.TRUE.equals(updated.getEnabled())) {
+            sessionRegistry.closeAgentSessions(id);
+        }
+        return AgentView.from(updated);
     }
 
     public record CreateAgentRequest(
@@ -74,6 +104,11 @@ public class AgentController {
 
     public record UpdateAgentStatusRequest(
             @NotBlank String onlineStatus
+    ) {
+    }
+
+    public record UpdateAgentEnabledRequest(
+            @NotNull Boolean enabled
     ) {
     }
 

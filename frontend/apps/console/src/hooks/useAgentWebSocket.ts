@@ -15,24 +15,32 @@ interface MessageStatusData {
   failureReason: string | null;
 }
 
+interface WsErrorData {
+  code?: string;
+  message?: string;
+}
+
 /**
- * 坐席端实时 WebSocket 维护钩子：自动心跳、指数退避重连及断线增量补拉消息。
+ * 坐席端实时 WebSocket 维护钩子：使用 JWT 令牌建连，支持自动心跳、指数退避重连及断线增量补拉。
  */
-export function useAgentWebSocket(agentId: string | null) {
+export function useAgentWebSocket(token: string | null) {
   const queryClient = useQueryClient();
   const setWsState = useWorkspaceStore((state) => state.setWsState);
   const upsertMessage = useWorkspaceStore((state) => state.upsertMessage);
   const updateMessageStatus = useWorkspaceStore((state) => state.updateMessageStatus);
   const setConversationMessages = useWorkspaceStore((state) => state.setConversationMessages);
+  const clearAuthSession = useWorkspaceStore((state) => state.clearAuthSession);
   const hasConnectedOnceRef = useRef(false);
 
   useEffect(() => {
-    if (!agentId) {
+    if (!token) {
+      hasConnectedOnceRef.current = false;
       setWsState("disconnected");
       return;
     }
 
     let disposed = false;
+    let authRejected = false;
     let socket: WebSocket | null = null;
     let heartbeatTimer: number | null = null;
     let reconnectTimer: number | null = null;
@@ -65,11 +73,11 @@ export function useAgentWebSocket(agentId: string | null) {
     };
 
     const connect = () => {
-      if (disposed) return;
+      if (disposed || authRejected) return;
       setWsState("connecting");
 
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const url = `${protocol}//${window.location.host}/ws/agent?agentId=${encodeURIComponent(agentId)}`;
+      const url = `${protocol}//${window.location.host}/ws/agent?token=${encodeURIComponent(token)}`;
       socket = new WebSocket(url);
 
       socket.onopen = () => {
@@ -105,6 +113,12 @@ export function useAgentWebSocket(agentId: string | null) {
             );
           } else if (frame.type === "conversation.updated") {
             void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          } else if (frame.type === "error" && frame.data) {
+            const err = frame.data as WsErrorData;
+            if (err.code === "UNAUTHORIZED" || err.code === "AGENT_DISABLED") {
+              authRejected = true;
+              clearAuthSession(err.message ?? "登录态已失效，请重新登录");
+            }
           }
         } catch {
           // 忽略无法解析的帧
@@ -113,7 +127,7 @@ export function useAgentWebSocket(agentId: string | null) {
 
       socket.onclose = () => {
         clearTimers();
-        if (disposed) return;
+        if (disposed || authRejected) return;
         setWsState("disconnected");
         const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 15_000);
         reconnectAttempt += 1;
@@ -133,5 +147,5 @@ export function useAgentWebSocket(agentId: string | null) {
       socket?.close();
       setWsState("disconnected");
     };
-  }, [agentId, queryClient, setConversationMessages, setWsState, updateMessageStatus, upsertMessage]);
+  }, [clearAuthSession, queryClient, setConversationMessages, setWsState, token, updateMessageStatus, upsertMessage]);
 }

@@ -2,20 +2,23 @@ package com.weftiq.server.api;
 
 import com.weftiq.core.conversation.ConversationService;
 import com.weftiq.core.conversation.ConversationService.ConversationSummary;
+import com.weftiq.core.exception.ErrorCode;
+import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.messaging.OutboundMessageService;
 import com.weftiq.core.messaging.OutboundMessageService.SendAgentMessageCommand;
 import com.weftiq.core.messaging.RealtimeEventPayloads;
 import com.weftiq.core.messaging.RealtimeEventPayloads.ConversationEventPayload;
 import com.weftiq.core.messaging.RealtimeEventPayloads.MessageEventPayload;
+import com.weftiq.core.persistence.entity.AgentEntity;
 import com.weftiq.core.persistence.entity.ChannelEntity;
 import com.weftiq.core.persistence.entity.ConversationEntity;
 import com.weftiq.core.persistence.entity.MessageEntity;
 import com.weftiq.core.persistence.entity.VisitorEntity;
+import com.weftiq.server.auth.AuthContext;
 import com.weftiq.spi.message.MessageType;
 import com.weftiq.spi.message.TextPayload;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -63,9 +66,16 @@ public class ConversationController {
     @PostMapping("/{id}/assign")
     public ConversationEventPayload assignAgent(
             @PathVariable("id") Long id,
-            @Valid @RequestBody AssignConversationRequest request
+            @RequestBody(required = false) AssignConversationRequest request
     ) {
-        ConversationEntity updated = conversationService.assignAgent(id, request.agentId());
+        AgentEntity current = AuthContext.requireCurrentAgent();
+        Long targetAgentId = (request != null && request.agentId() != null)
+                ? request.agentId()
+                : current.getId();
+        if (!current.getId().equals(targetAgentId) && !"admin".equals(current.getRole())) {
+            throw new WeftiqException(ErrorCode.FORBIDDEN, "仅管理员可将其他会话指派给其他坐席");
+        }
+        ConversationEntity updated = conversationService.assignAgent(id, targetAgentId);
         return RealtimeEventPayloads.toConversationPayload(updated);
     }
 
@@ -98,9 +108,10 @@ public class ConversationController {
             @PathVariable("id") Long id,
             @Valid @RequestBody SendAgentMessageRequest request
     ) {
+        AgentEntity current = AuthContext.requireCurrentAgent();
         MessageEntity sent = outboundMessageService.sendFromAgent(new SendAgentMessageCommand(
                 id,
-                request.agentId(),
+                current.getId(),
                 request.clientMsgId(),
                 MessageType.TEXT,
                 request.content().trim(),
@@ -109,11 +120,10 @@ public class ConversationController {
         return RealtimeEventPayloads.toMessagePayload(sent);
     }
 
-    public record AssignConversationRequest(@NotNull Long agentId) {
+    public record AssignConversationRequest(Long agentId) {
     }
 
     public record SendAgentMessageRequest(
-            @NotNull Long agentId,
             @Size(max = 64) String clientMsgId,
             @NotBlank @Size(max = 4000) String content
     ) {

@@ -64,7 +64,7 @@ export function listConversationMessages(
 
 export function sendAgentMessage(
   conversationId: string,
-  payload: { agentId: string; clientMsgId?: string; content: string },
+  payload: { clientMsgId?: string; content: string },
 ): Promise<MessageView> {
   return apiRequest<MessageView>(`/api/v1/conversations/${conversationId}/messages`, {
     method: "POST",
@@ -72,10 +72,10 @@ export function sendAgentMessage(
   });
 }
 
-export function assignConversation(conversationId: string, agentId: string): Promise<unknown> {
+export function assignConversation(conversationId: string, agentId?: string): Promise<unknown> {
   return apiRequest(`/api/v1/conversations/${conversationId}/assign`, {
     method: "POST",
-    body: JSON.stringify({ agentId }),
+    body: JSON.stringify(agentId ? { agentId } : {}),
   });
 }
 

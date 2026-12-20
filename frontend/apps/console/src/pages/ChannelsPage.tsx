@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, Copy, ExternalLink, Plus, Radio } from "lucide-react";
 import { createChannel, listChannels } from "../api/channels";
 import { ApiRequestError } from "../api/client";
+import { cn } from "../lib/utils";
+import { useWorkspaceStore } from "../stores/useWorkspaceStore";
 
 const CHANNEL_TYPE_OPTIONS = [
   { value: "web_widget", label: "网站客服 (web_widget)" },
@@ -17,6 +19,8 @@ const AI_MODE_OPTIONS = [
 
 export function ChannelsPage() {
   const queryClient = useQueryClient();
+  const currentAgent = useWorkspaceStore((state) => state.currentAgent);
+  const isAdmin = currentAgent?.role === "admin";
   const [name, setName] = useState("官网在线客服");
   const [channelType, setChannelType] = useState("web_widget");
   const [channelKey, setChannelKey] = useState("demo_web");
@@ -71,87 +75,93 @@ export function ChannelsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* 创建渠道表单 */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="text-base font-semibold text-slate-900">新建接入渠道</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            社区版支持多站点网站客服浮窗与开放 Webhook 渠道接入。
-          </p>
+      <div className={cn("grid grid-cols-1 gap-6", isAdmin && "lg:grid-cols-3")}>
+        {isAdmin && (
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="text-base font-semibold text-slate-900">新建接入渠道</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              社区版支持多站点网站客服浮窗与开放 Webhook 渠道接入。
+            </p>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">渠道名称</label>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：官网在线客服"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">渠道类型</label>
-              <select
-                value={channelType}
-                onChange={(e) => setChannelType(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
-              >
-                {CHANNEL_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">渠道标识 (channelKey)</label>
-              <input
-                value={channelKey}
-                onChange={(e) => setChannelKey(e.target.value)}
-                placeholder="例如：demo_web"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">AI 协同策略</label>
-              <select
-                value={aiMode}
-                onChange={(e) => setAiMode(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
-              >
-                {AI_MODE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {errorMsg && (
-              <div className="flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errorMsg}</span>
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700">渠道名称</label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="例如：官网在线客服"
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
+                />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={createMutation.isPending}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" />
-              创建渠道
-            </button>
-          </form>
-        </section>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">渠道类型</label>
+                <select
+                  value={channelType}
+                  onChange={(e) => setChannelType(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
+                >
+                  {CHANNEL_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700">渠道标识 (channelKey)</label>
+                <input
+                  value={channelKey}
+                  onChange={(e) => setChannelKey(e.target.value)}
+                  placeholder="例如：demo_web"
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700">AI 协同策略</label>
+                <select
+                  value={aiMode}
+                  onChange={(e) => setAiMode(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
+                >
+                  {AI_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {errorMsg && (
+                <div className="flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={createMutation.isPending}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                创建渠道
+              </button>
+            </form>
+          </section>
+        )}
 
         {/* 已配置渠道列表 */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
+        <section className={cn("rounded-xl border border-slate-200 bg-white p-5", isAdmin && "lg:col-span-2")}>
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900">已配置渠道实例</h2>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">已配置渠道实例</h2>
+              {!isAdmin && (
+                <p className="mt-0.5 text-xs text-slate-400">当前为普通坐席视角，新增渠道需由管理员操作。</p>
+              )}
+            </div>
             <span className="text-xs text-slate-400">共 {channels.length} 个</span>
           </div>
 

@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.weftiq.core.agent.AgentService;
+import com.weftiq.core.auth.AuthService;
 import com.weftiq.core.channel.ChannelService;
 import com.weftiq.core.conversation.ConversationService;
 import com.weftiq.core.messaging.InboundMessageService;
@@ -19,6 +20,7 @@ import com.weftiq.core.persistence.mapper.VisitorIdentityMapper;
 import com.weftiq.core.persistence.mapper.VisitorMapper;
 import com.weftiq.core.routing.LeastLoadedRoutingStrategy;
 import com.weftiq.spi.ChannelAdapter;
+import com.weftiq.spi.auth.AuthTokenService;
 import com.weftiq.spi.im.RealtimeEventPublisher;
 import com.weftiq.spi.routing.ConversationRoutingStrategy;
 import org.mybatis.spring.annotation.MapperScan;
@@ -63,6 +65,18 @@ public class WeftiqPersistenceAutoConfiguration {
     @ConditionalOnMissingBean(AgentService.class)
     public AgentService agentService(AgentMapper agentMapper, PasswordEncoder passwordEncoder) {
         return new AgentService(agentMapper, passwordEncoder);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AuthService.class)
+    public AuthService authService(
+            AgentService agentService,
+            AgentMapper agentMapper,
+            PasswordEncoder passwordEncoder,
+            AuthTokenService authTokenService,
+            TransactionTemplate transactionTemplate
+    ) {
+        return new AuthService(agentService, agentMapper, passwordEncoder, authTokenService, transactionTemplate);
     }
 
     @Bean

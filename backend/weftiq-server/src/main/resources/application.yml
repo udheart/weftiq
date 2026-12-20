@@ -24,6 +24,9 @@ mybatis-plus:
 
 weftiq:
   version: 0.1.0-SNAPSHOT
+  auth:
+    jwt-secret: ${WEFTIQ_JWT_SECRET:}
+    token-ttl-hours: ${WEFTIQ_TOKEN_TTL_HOURS:24}
 
 management:
   endpoints:

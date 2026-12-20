@@ -6,6 +6,7 @@ import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.persistence.entity.AgentEntity;
 import com.weftiq.core.persistence.mapper.AgentMapper;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -20,6 +21,21 @@ public class AgentService {
     public AgentService(AgentMapper agentMapper, PasswordEncoder passwordEncoder) {
         this.agentMapper = agentMapper;
         this.passwordEncoder = passwordEncoder;
+    }
+
+    public long countAgents() {
+        Long count = agentMapper.selectCount(null);
+        return count != null ? count : 0L;
+    }
+
+    public Optional<AgentEntity> findByUsername(String username) {
+        if (username == null || username.isBlank()) {
+            return Optional.empty();
+        }
+        AgentEntity agent = agentMapper.selectOne(
+                new LambdaQueryWrapper<AgentEntity>().eq(AgentEntity::getUsername, username.trim())
+        );
+        return Optional.ofNullable(agent);
     }
 
     public List<AgentEntity> listAgents() {

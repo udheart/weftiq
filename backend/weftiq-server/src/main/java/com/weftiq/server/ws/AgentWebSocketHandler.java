@@ -2,7 +2,7 @@ package com.weftiq.server.ws;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.weftiq.core.agent.AgentService;
+import com.weftiq.core.auth.AuthService;
 import com.weftiq.core.exception.ErrorCode;
 import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.persistence.entity.AgentEntity;
@@ -20,8 +20,8 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * 坐席工作台 WebSocket 处理器（/ws/agent?agentId=xxx）。
- * 负责维护坐席在线连接并下发实时会话变更与新消息事件。
+ * 坐席工作台 WebSocket 处理器（/ws/agent?token=JWT）。
+ * 负责验签鉴权、维护坐席在线连接并下发实时会话变更与新消息事件。
  */
 @Component
 @ConditionalOnProperty(prefix = "weftiq.persistence", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -30,16 +30,16 @@ public class AgentWebSocketHandler extends TextWebSocketHandler {
     private static final String ATTR_AGENT_ID = "agentId";
     private static final String ATTR_SAFE_SESSION = "safeSession";
 
-    private final AgentService agentService;
+    private final AuthService authService;
     private final WebSocketSessionRegistry sessionRegistry;
     private final ObjectMapper objectMapper;
 
     public AgentWebSocketHandler(
-            AgentService agentService,
+            AuthService authService,
             WebSocketSessionRegistry sessionRegistry,
             ObjectMapper objectMapper
     ) {
-        this.agentService = agentService;
+        this.authService = authService;
         this.sessionRegistry = sessionRegistry;
         this.objectMapper = objectMapper;
     }
@@ -50,30 +50,17 @@ public class AgentWebSocketHandler extends TextWebSocketHandler {
                 ? UriComponentsBuilder.fromUri(session.getUri()).build().getQueryParams()
                 : UriComponentsBuilder.newInstance().build().getQueryParams();
 
-        String rawAgentId = params.getFirst("agentId");
-        if (rawAgentId == null || rawAgentId.isBlank()) {
-            sendErrorAndClose(session, ErrorCode.BAD_REQUEST.getCode(), "缺少必要的 agentId 参数");
-            return;
-        }
-
-        Long agentId;
-        try {
-            agentId = Long.parseLong(rawAgentId.trim());
-        } catch (NumberFormatException ex) {
-            sendErrorAndClose(session, ErrorCode.BAD_REQUEST.getCode(), "非法的 agentId 参数");
+        String rawToken = params.getFirst("token");
+        if (rawToken == null || rawToken.isBlank()) {
+            sendErrorAndClose(session, ErrorCode.UNAUTHORIZED.getCode(), "缺少认证令牌，请先登录");
             return;
         }
 
         AgentEntity agent;
         try {
-            agent = agentService.getById(agentId);
+            agent = authService.authenticateToken(rawToken);
         } catch (WeftiqException ex) {
             sendErrorAndClose(session, ex.getCode(), ex.getMessage());
-            return;
-        }
-
-        if (!Boolean.TRUE.equals(agent.getEnabled())) {
-            sendErrorAndClose(session, ErrorCode.BAD_REQUEST.getCode(), "坐席账号已被停用");
             return;
         }
 

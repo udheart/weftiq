@@ -58,7 +58,7 @@ function createClientMsgId(): string {
 
 export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const queryClient = useQueryClient();
-  const currentAgentId = useWorkspaceStore((state) => state.currentAgentId);
+  const currentAgentId = useWorkspaceStore((state) => state.currentAgent?.id ?? null);
   const activeConversationId = useWorkspaceStore((state) => state.activeConversationId);
   const setActiveConversationId = useWorkspaceStore((state) => state.setActiveConversationId);
   const messagesByConversation = useWorkspaceStore((state) => state.messagesByConversation);
@@ -142,10 +142,9 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const sendMutation = useMutation({
     mutationFn: (content: string) => {
       if (!activeConversationId || !currentAgentId) {
-        throw new Error("请先在右上角选择当前接待坐席");
+        throw new Error("请先登录坐席账号");
       }
       return sendAgentMessage(activeConversationId, {
-        agentId: currentAgentId,
         clientMsgId: createClientMsgId(),
         content,
       });
@@ -164,9 +163,9 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const assignMutation = useMutation({
     mutationFn: (conversationId: string) => {
       if (!currentAgentId) {
-        throw new Error("请先创建并选择坐席账号");
+        throw new Error("请先登录坐席账号");
       }
-      return assignConversation(conversationId, currentAgentId);
+      return assignConversation(conversationId);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });

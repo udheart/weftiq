@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
@@ -47,6 +48,28 @@ public class WebSocketSessionRegistry implements RealtimeEventPublisher {
         agentSessions.computeIfPresent(agentId, (key, sessions) -> {
             sessions.remove(sessionId);
             return sessions.isEmpty() ? null : sessions;
+        });
+    }
+
+    /**
+     * 主动断开指定坐席的全部实时连接（退出登录或账号停用时调用）。
+     */
+    public void closeAgentSessions(Long agentId) {
+        if (agentId == null) {
+            return;
+        }
+        Map<String, WebSocketSession> sessions = agentSessions.remove(agentId);
+        if (sessions == null || sessions.isEmpty()) {
+            return;
+        }
+        sessions.values().forEach(session -> {
+            if (session.isOpen()) {
+                try {
+                    session.close(CloseStatus.NORMAL);
+                } catch (IOException ex) {
+                    log.debug("关闭坐席连接异常，sessionId={}", session.getId(), ex);
+                }
+            }
         });
     }
 

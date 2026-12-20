@@ -1,26 +1,22 @@
 import { create } from "zustand";
-import type { AgentStatus } from "../api/agents";
+import type { AgentStatus, AgentView } from "../api/agents";
+import { getAuthToken, setAuthToken } from "../api/client";
 import type { MessageView } from "../api/conversations";
 
 export type WsConnectionState = "disconnected" | "connecting" | "connected";
 
-const CURRENT_AGENT_STORAGE_KEY = "weftiq_current_agent_id";
-
-function readStoredAgentId(): string | null {
-  try {
-    return localStorage.getItem(CURRENT_AGENT_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
 interface WorkspaceState {
-  currentAgentId: string | null;
+  token: string | null;
+  currentAgent: AgentView | null;
+  authNotice: string | null;
   agentStatus: AgentStatus;
   wsState: WsConnectionState;
   activeConversationId: string | null;
   messagesByConversation: Record<string, MessageView[]>;
-  setCurrentAgentId: (agentId: string | null) => void;
+  setAuthSession: (token: string, agent: AgentView) => void;
+  setCurrentAgent: (agent: AgentView | null) => void;
+  clearAuthSession: (notice?: string) => void;
+  clearAuthNotice: () => void;
   setAgentStatus: (status: AgentStatus) => void;
   setWsState: (wsState: WsConnectionState) => void;
   setActiveConversationId: (conversationId: string | null) => void;
@@ -46,24 +42,45 @@ function mergeSortedMessages(existing: MessageView[], incoming: MessageView[]): 
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set) => ({
-  currentAgentId: readStoredAgentId(),
+  token: getAuthToken(),
+  currentAgent: null,
+  authNotice: null,
   agentStatus: "offline",
   wsState: "disconnected",
   activeConversationId: null,
   messagesByConversation: {},
-  setCurrentAgentId: (currentAgentId) => {
-    try {
-      if (currentAgentId) {
-        localStorage.setItem(CURRENT_AGENT_STORAGE_KEY, currentAgentId);
-      } else {
-        localStorage.removeItem(CURRENT_AGENT_STORAGE_KEY);
-      }
-    } catch {
-      // 忽略无痕模式存储异常
-    }
-    set({ currentAgentId });
+  setAuthSession: (token, agent) => {
+    setAuthToken(token);
+    set({
+      token,
+      currentAgent: agent,
+      authNotice: null,
+      agentStatus: agent.onlineStatus,
+    });
   },
-  setAgentStatus: (agentStatus) => set({ agentStatus }),
+  setCurrentAgent: (agent) =>
+    set((state) => ({
+      currentAgent: agent,
+      agentStatus: agent ? agent.onlineStatus : state.agentStatus,
+    })),
+  clearAuthSession: (notice) => {
+    setAuthToken(null);
+    set({
+      token: null,
+      currentAgent: null,
+      authNotice: notice ?? null,
+      agentStatus: "offline",
+      wsState: "disconnected",
+      activeConversationId: null,
+      messagesByConversation: {},
+    });
+  },
+  clearAuthNotice: () => set({ authNotice: null }),
+  setAgentStatus: (agentStatus) =>
+    set((state) => ({
+      agentStatus,
+      currentAgent: state.currentAgent ? { ...state.currentAgent, onlineStatus: agentStatus } : null,
+    })),
   setWsState: (wsState) => set({ wsState }),
   setActiveConversationId: (activeConversationId) => set({ activeConversationId }),
   setConversationMessages: (conversationId, messages) =>

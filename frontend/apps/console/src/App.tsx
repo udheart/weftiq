@@ -1,28 +1,34 @@
 import { useEffect, useMemo } from "react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPluginRegistry, type WeftiqPlugin, type WeftiqPluginRegistry } from "@weftiq/plugin-api";
-import { Globe, MessageSquare, Plug, Users } from "lucide-react";
+import { Globe, LogOut, MessageSquare, Plug, RefreshCw, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
-import { listAgents, updateAgentStatus, type AgentStatus } from "./api/agents";
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { updateAgentStatus, type AgentStatus } from "./api/agents";
+import { fetchAuthStatus, fetchCurrentAgent, logoutCurrentAgent } from "./api/auth";
+import { setUnauthorizedListener } from "./api/client";
 import { fetchSystemInfo } from "./api/system";
 import { useAgentWebSocket } from "./hooks/useAgentWebSocket";
 import { cn } from "./lib/utils";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { InboxPage } from "./pages/InboxPage";
+import { LoginPage } from "./pages/LoginPage";
+import { SetupPage } from "./pages/SetupPage";
 import { useWorkspaceStore } from "./stores/useWorkspaceStore";
 
 const queryClient = new QueryClient();
 
 function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const qc = useQueryClient();
-  const currentAgentId = useWorkspaceStore((state) => state.currentAgentId);
+  const token = useWorkspaceStore((state) => state.token);
+  const currentAgent = useWorkspaceStore((state) => state.currentAgent);
   const agentStatus = useWorkspaceStore((state) => state.agentStatus);
   const wsState = useWorkspaceStore((state) => state.wsState);
-  const setCurrentAgentId = useWorkspaceStore((state) => state.setCurrentAgentId);
   const setAgentStatus = useWorkspaceStore((state) => state.setAgentStatus);
+  const clearAuthSession = useWorkspaceStore((state) => state.clearAuthSession);
 
   const { data: systemInfo, isError } = useQuery({
     queryKey: ["system-info"],
@@ -30,41 +36,34 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
     retry: false,
   });
 
-  const { data: agents = [] } = useQuery({
-    queryKey: ["agents"],
-    queryFn: listAgents,
-    retry: false,
-  });
-
-  // 自动选中可用坐席并同步其后端在线状态
-  useEffect(() => {
-    if (agents.length === 0) {
-      if (currentAgentId !== null) {
-        setCurrentAgentId(null);
-      }
-      return;
-    }
-    const matched = agents.find((a) => a.id === currentAgentId) ?? agents[0];
-    if (matched.id !== currentAgentId) {
-      setCurrentAgentId(matched.id);
-    }
-    if (matched.onlineStatus !== agentStatus) {
-      setAgentStatus(matched.onlineStatus);
-    }
-  }, [agents, agentStatus, currentAgentId, setAgentStatus, setCurrentAgentId]);
-
-  useAgentWebSocket(currentAgentId);
+  useAgentWebSocket(token);
 
   const statusMutation = useMutation({
     mutationFn: (status: AgentStatus) => {
-      if (!currentAgentId) {
-        return Promise.reject(new Error("未选择坐席"));
+      if (!currentAgent) {
+        return Promise.reject(new Error("未登录坐席"));
       }
-      return updateAgentStatus(currentAgentId, status);
+      return updateAgentStatus(currentAgent.id, status);
     },
     onSuccess: (updated) => {
       setAgentStatus(updated.onlineStatus);
       void qc.invalidateQueries({ queryKey: ["agents"] });
+    },
+  });
+
+  const logoutMutation = useMutation({
+    mutationFn: async () => {
+      try {
+        await logoutCurrentAgent();
+      } catch {
+        // 即使服务端退出接口异常，仍清理本地登录态
+      }
+    },
+    onSettled: () => {
+      clearAuthSession();
+      qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth-status" });
+      qc.setQueryData(["auth-status"], { initialized: true });
+      navigate("/login", { replace: true });
     },
   });
 
@@ -171,32 +170,12 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
         <header className="flex h-[57px] items-center justify-between border-b border-slate-200 bg-white px-5">
           <p className="truncate text-sm text-slate-600">{t("subtitle")}</p>
           <div className="flex items-center gap-3">
-            {agents.length > 0 && (
-              <select
-                value={currentAgentId ?? ""}
-                onChange={(e) => {
-                  const next = agents.find((a) => a.id === e.target.value);
-                  if (next) {
-                    setCurrentAgentId(next.id);
-                    setAgentStatus(next.onlineStatus);
-                  }
-                }}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 outline-none focus:border-slate-400"
-              >
-                {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.displayName} ({a.username})
-                  </option>
-                ))}
-              </select>
-            )}
-
             <div className="flex rounded-lg border border-slate-200 p-0.5 text-xs">
               {statuses.map((status) => (
                 <button
                   key={status}
                   type="button"
-                  disabled={!currentAgentId || statusMutation.isPending}
+                  disabled={!currentAgent || statusMutation.isPending}
                   onClick={() => statusMutation.mutate(status)}
                   className={cn(
                     "rounded-md px-2.5 py-1 font-medium transition-colors disabled:opacity-40",
@@ -214,6 +193,15 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
               ))}
             </div>
 
+            {currentAgent && (
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs">
+                <span className="font-medium text-slate-800">{currentAgent.displayName}</span>
+                <span className="rounded bg-white px-1.5 py-0.5 text-[11px] text-slate-500">
+                  {currentAgent.role === "admin" ? t("role.admin") : t("role.agent")}
+                </span>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={toggleLanguage}
@@ -222,12 +210,24 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
               <Globe className="h-3.5 w-3.5" />
               {i18n.language === "zh-CN" ? "EN" : "中文"}
             </button>
+
+            <button
+              type="button"
+              disabled={logoutMutation.isPending}
+              onClick={() => logoutMutation.mutate()}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {t("auth.logout")}
+            </button>
           </div>
         </header>
 
         <main className="flex-1 overflow-auto">
           <Routes>
             <Route path="/" element={<Navigate to="/inbox" replace />} />
+            <Route path="/login" element={<Navigate to="/inbox" replace />} />
+            <Route path="/setup" element={<Navigate to="/inbox" replace />} />
             <Route path="/inbox" element={<InboxPage registry={registry} />} />
             <Route path="/channels" element={<ChannelsPage />} />
             <Route path="/agents" element={<AgentsPage />} />
@@ -235,11 +235,109 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
               const RouteComponent = route.component;
               return <Route key={route.path} path={route.path} element={<RouteComponent />} />;
             })}
+            <Route path="*" element={<Navigate to="/inbox" replace />} />
           </Routes>
         </main>
       </div>
     </div>
   );
+}
+
+/**
+ * 根路由认证守卫：先校验系统是否已初始化，再校验登录态与当前坐席信息。
+ */
+function AuthBootstrap({ registry }: { registry: WeftiqPluginRegistry }) {
+  const qc = useQueryClient();
+  const token = useWorkspaceStore((state) => state.token);
+  const currentAgent = useWorkspaceStore((state) => state.currentAgent);
+  const setCurrentAgent = useWorkspaceStore((state) => state.setCurrentAgent);
+  const clearAuthSession = useWorkspaceStore((state) => state.clearAuthSession);
+
+  useEffect(() => {
+    setUnauthorizedListener((reason) => {
+      clearAuthSession(reason);
+      qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth-status" });
+    });
+    return () => setUnauthorizedListener(null);
+  }, [clearAuthSession, qc]);
+
+  const authStatusQuery = useQuery({
+    queryKey: ["auth-status"],
+    queryFn: fetchAuthStatus,
+    retry: false,
+  });
+
+  const initialized = authStatusQuery.data?.initialized ?? false;
+
+  const meQuery = useQuery({
+    queryKey: ["auth-me", token],
+    queryFn: fetchCurrentAgent,
+    enabled: initialized && Boolean(token) && !currentAgent,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (meQuery.data) {
+      setCurrentAgent(meQuery.data);
+    }
+  }, [meQuery.data, setCurrentAgent]);
+
+  if (authStatusQuery.isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        正在连接织脉服务端...
+      </div>
+    );
+  }
+
+  if (authStatusQuery.isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900">无法连接后端服务</h2>
+          <p className="mt-2 text-xs text-slate-500">
+            请确认后端服务（端口 8080）与 MySQL 已正常启动。
+          </p>
+          <button
+            type="button"
+            onClick={() => void authStatusQuery.refetch()}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            重新检测
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!initialized) {
+    return (
+      <Routes>
+        <Route path="/setup" element={<SetupPage />} />
+        <Route path="*" element={<Navigate to="/setup" replace />} />
+      </Routes>
+    );
+  }
+
+  if (!token) {
+    return (
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  if (!currentAgent) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        正在恢复坐席登录态...
+      </div>
+    );
+  }
+
+  return <ConsoleShell registry={registry} />;
 }
 
 export interface WeftiqConsoleAppProps {
@@ -255,7 +353,7 @@ export function WeftiqConsoleApp({ plugins = [] }: WeftiqConsoleAppProps) {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <ConsoleShell registry={registry} />
+        <AuthBootstrap registry={registry} />
       </BrowserRouter>
     </QueryClientProvider>
   );

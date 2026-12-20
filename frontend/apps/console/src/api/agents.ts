@@ -42,3 +42,10 @@ export function updateAgentStatus(id: string, onlineStatus: AgentStatus): Promis
     body: JSON.stringify({ onlineStatus }),
   });
 }
+
+export function updateAgentEnabled(id: string, enabled: boolean): Promise<AgentView> {
+  return apiRequest<AgentView>(`/api/v1/agents/${id}/enabled`, {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
+  });
+}

@@ -1,5 +1,7 @@
 package com.weftiq.core.autoconfigure;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.weftiq.core.auth.HmacJwtTokenService;
 import com.weftiq.core.channel.WebWidgetChannelAdapter;
 import com.weftiq.core.config.WeftiqProperties;
 import com.weftiq.core.edition.CommunityEditionInfoProvider;
@@ -8,6 +10,7 @@ import com.weftiq.spi.AiCopilotProvider;
 import com.weftiq.spi.ChannelAdapter;
 import com.weftiq.spi.EditionInfoProvider;
 import com.weftiq.spi.WeftiqExtension;
+import com.weftiq.spi.auth.AuthTokenService;
 import com.weftiq.spi.im.RealtimeEvent;
 import com.weftiq.spi.im.RealtimeEventPublisher;
 import org.springframework.beans.factory.ObjectProvider;
@@ -27,6 +30,15 @@ public class WeftiqCoreAutoConfiguration {
     @ConditionalOnMissingBean(EditionInfoProvider.class)
     public EditionInfoProvider editionInfoProvider(WeftiqProperties properties) {
         return new CommunityEditionInfoProvider(properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AuthTokenService.class)
+    public AuthTokenService authTokenService(
+            WeftiqProperties properties,
+            ObjectProvider<ObjectMapper> objectMapperProvider
+    ) {
+        return new HmacJwtTokenService(properties, objectMapperProvider.getIfAvailable(ObjectMapper::new));
     }
 
     @Bean

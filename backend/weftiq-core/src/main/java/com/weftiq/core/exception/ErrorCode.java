@@ -6,9 +6,15 @@ package com.weftiq.core.exception;
 public enum ErrorCode {
     BAD_REQUEST("BAD_REQUEST", 400, "请求参数不合法"),
     VALIDATION_ERROR("VALIDATION_ERROR", 400, "参数校验未通过"),
+    UNAUTHORIZED("UNAUTHORIZED", 401, "未登录或登录态已失效，请重新登录"),
+    FORBIDDEN("FORBIDDEN", 403, "当前账号无权执行该操作"),
     NOT_FOUND("NOT_FOUND", 404, "请求的资源不存在"),
     CONFLICT("CONFLICT", 409, "资源已存在或发生冲突"),
     INTERNAL_ERROR("INTERNAL_ERROR", 500, "系统内部异常，请稍后重试"),
+
+    AUTH_INVALID_CREDENTIALS("AUTH_INVALID_CREDENTIALS", 401, "账号或密码错误"),
+    AGENT_DISABLED("AGENT_DISABLED", 403, "当前坐席账号已被停用"),
+    SYSTEM_ALREADY_INITIALIZED("SYSTEM_ALREADY_INITIALIZED", 409, "系统已完成初始化，请直接登录"),
 
     AGENT_NOT_FOUND("AGENT_NOT_FOUND", 404, "坐席账号不存在"),
     AGENT_USERNAME_EXISTS("AGENT_USERNAME_EXISTS", 409, "坐席登录账号已存在"),
