@@ -8,12 +8,17 @@ import com.weftiq.spi.AiCopilotProvider;
 import com.weftiq.spi.ChannelAdapter;
 import com.weftiq.spi.EditionInfoProvider;
 import com.weftiq.spi.WeftiqExtension;
+import com.weftiq.spi.im.RealtimeEvent;
+import com.weftiq.spi.im.RealtimeEventPublisher;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
+/**
+ * 社区版基础自动装配配置。
+ */
 @AutoConfiguration
 @EnableConfigurationProperties(WeftiqProperties.class)
 public class WeftiqCoreAutoConfiguration {
@@ -25,9 +30,23 @@ public class WeftiqCoreAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(RealtimeEventPublisher.class)
+    public RealtimeEventPublisher noopRealtimeEventPublisher() {
+        return new RealtimeEventPublisher() {
+            @Override
+            public void publishToAgents(Long assigneeAgentId, RealtimeEvent event) {
+            }
+
+            @Override
+            public void publishToVisitor(Long channelId, String externalUserId, RealtimeEvent event) {
+            }
+        };
+    }
+
+    @Bean
     @ConditionalOnMissingBean(name = "webWidgetChannelAdapter")
-    public ChannelAdapter webWidgetChannelAdapter() {
-        return new WebWidgetChannelAdapter();
+    public ChannelAdapter webWidgetChannelAdapter(RealtimeEventPublisher realtimeEventPublisher) {
+        return new WebWidgetChannelAdapter(realtimeEventPublisher);
     }
 
     @Bean
