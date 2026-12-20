@@ -192,6 +192,16 @@ public class ConversationController {
         return RealtimeEventPayloads.toMessagePayload(sent);
     }
 
+    @PostMapping("/{id}/messages/{messageId}/retry")
+    public MessageEventPayload retryMessage(
+            @PathVariable("id") Long id,
+            @PathVariable("messageId") Long messageId
+    ) {
+        AgentEntity current = AuthContext.requireCurrentAgent();
+        MessageEntity retried = outboundMessageService.retryMessage(id, messageId, current.getId());
+        return RealtimeEventPayloads.toMessagePayload(retried);
+    }
+
     public record AssignConversationRequest(Long agentId) {
     }
 
@@ -228,6 +238,7 @@ public class ConversationController {
             String lastMessagePreview,
             LocalDateTime lastMessageAt,
             Integer unreadAgentCount,
+            Integer unreadVisitorCount,
             LocalDateTime replyDeadlineAt,
             Integer replyQuotaRemaining,
             LocalDateTime createdAt
@@ -252,6 +263,7 @@ public class ConversationController {
                     conv.getLastMessagePreview(),
                     conv.getLastMessageAt(),
                     conv.getUnreadAgentCount(),
+                    conv.getUnreadVisitorCount(),
                     conv.getReplyDeadlineAt(),
                     conv.getReplyQuotaRemaining(),
                     conv.getCreatedAt()

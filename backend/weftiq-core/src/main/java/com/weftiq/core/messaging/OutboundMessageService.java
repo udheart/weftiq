@@ -18,12 +18,17 @@ import com.weftiq.core.persistence.mapper.VisitorIdentityMapper;
 import com.weftiq.spi.ChannelAdapter;
 import com.weftiq.spi.im.RealtimeEvent;
 import com.weftiq.spi.im.RealtimeEventPublisher;
+import com.weftiq.spi.message.CardPayload;
 import com.weftiq.spi.message.DeliveryResult;
+import com.weftiq.spi.message.EventPayload;
+import com.weftiq.spi.message.FilePayload;
+import com.weftiq.spi.message.ImagePayload;
 import com.weftiq.spi.message.MessagePayload;
 import com.weftiq.spi.message.MessageType;
 import com.weftiq.spi.message.OutboundMessage;
 import com.weftiq.spi.message.SenderType;
 import com.weftiq.spi.message.TextPayload;
+import com.weftiq.spi.message.VideoPayload;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,7 +87,17 @@ public class OutboundMessageService {
         if (prepared.deduplicated()) {
             return prepared.message();
         }
-        return deliverAndPublish(prepared);
+        return deliverAndPublish(prepared, false);
+    }
+
+    /**
+     * 对发送失败的出站消息执行原地重试（沿用原消息 ID 与 seq，不产生重复记录）。
+     */
+    public MessageEntity retryMessage(Long conversationId, Long messageId, Long agentId) {
+        PreparedOutbound prepared = transactionTemplate.execute(
+                status -> prepareRetryOutbound(conversationId, messageId, agentId)
+        );
+        return deliverAndPublish(prepared, true);
     }
 
     /**
@@ -94,10 +109,10 @@ public class OutboundMessageService {
         if (prepared == null) {
             return Optional.empty();
         }
-        return Optional.of(deliverAndPublish(prepared));
+        return Optional.of(deliverAndPublish(prepared, false));
     }
 
-    private MessageEntity deliverAndPublish(PreparedOutbound prepared) {
+    private MessageEntity deliverAndPublish(PreparedOutbound prepared, boolean retry) {
         ChannelAdapter adapter = adapterMap.get(prepared.channel().getChannelType());
         DeliveryResult deliveryResult;
         if (adapter == null) {
@@ -124,10 +139,12 @@ public class OutboundMessageService {
                 assigneeAgentId,
                 new RealtimeEvent("conversation.updated", RealtimeEventPayloads.toConversationPayload(completed.conversation()))
         );
-        eventPublisher.publishToAgents(
-                assigneeAgentId,
-                new RealtimeEvent("message.created", RealtimeEventPayloads.toMessagePayload(completed.message()))
-        );
+        if (!retry) {
+            eventPublisher.publishToAgents(
+                    assigneeAgentId,
+                    new RealtimeEvent("message.created", RealtimeEventPayloads.toMessagePayload(completed.message()))
+            );
+        }
         eventPublisher.publishToAgents(
                 assigneeAgentId,
                 new RealtimeEvent("message.status_updated", RealtimeEventPayloads.toStatusPayload(completed.message()))
@@ -330,6 +347,117 @@ public class OutboundMessageService {
         );
 
         return new PreparedOutbound(lockedConv, channel, message, outbound, false);
+    }
+
+    private PreparedOutbound prepareRetryOutbound(Long conversationId, Long messageId, Long agentId) {
+        AgentEntity agent = agentMapper.selectById(agentId);
+        if (agent == null) {
+            throw new WeftiqException(ErrorCode.AGENT_NOT_FOUND, "坐席账号不存在: " + agentId);
+        }
+
+        ConversationEntity lockedConv = conversationMapper.selectOne(
+                new LambdaQueryWrapper<ConversationEntity>()
+                        .eq(ConversationEntity::getId, conversationId)
+                        .last("FOR UPDATE")
+        );
+        if (lockedConv == null) {
+            throw new WeftiqException(ErrorCode.CONVERSATION_NOT_FOUND, "会话不存在: " + conversationId);
+        }
+        if ("closed".equals(lockedConv.getStatus()) || "resolved".equals(lockedConv.getStatus())) {
+            throw new WeftiqException(ErrorCode.CONVERSATION_CLOSED);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (lockedConv.getReplyDeadlineAt() != null && now.isAfter(lockedConv.getReplyDeadlineAt())) {
+            throw new WeftiqException(ErrorCode.REPLY_WINDOW_EXPIRED);
+        }
+        if (lockedConv.getReplyQuotaRemaining() != null && lockedConv.getReplyQuotaRemaining() <= 0) {
+            throw new WeftiqException(ErrorCode.REPLY_QUOTA_EXCEEDED);
+        }
+
+        MessageEntity message = messageMapper.selectById(messageId);
+        if (message == null || !conversationId.equals(message.getConversationId())) {
+            throw new WeftiqException(ErrorCode.MESSAGE_NOT_FOUND, "消息不存在: " + messageId);
+        }
+        if (!"failed".equals(message.getDeliveryStatus())
+                || (!"agent".equals(message.getSenderType()) && !"ai".equals(message.getSenderType()))) {
+            throw new WeftiqException(ErrorCode.MESSAGE_RETRY_NOT_ALLOWED);
+        }
+
+        ChannelEntity channel = channelMapper.selectById(lockedConv.getChannelId());
+        if (channel == null) {
+            throw new WeftiqException(ErrorCode.CHANNEL_NOT_FOUND);
+        }
+        if (!Boolean.TRUE.equals(channel.getEnabled())) {
+            throw new WeftiqException(ErrorCode.CHANNEL_DISABLED);
+        }
+
+        VisitorIdentityEntity identity = visitorIdentityMapper.selectOne(
+                new LambdaQueryWrapper<VisitorIdentityEntity>()
+                        .eq(VisitorIdentityEntity::getChannelId, channel.getId())
+                        .eq(VisitorIdentityEntity::getVisitorId, lockedConv.getVisitorId())
+                        .last("LIMIT 1")
+        );
+
+        message.setDeliveryStatus("pending");
+        message.setFailureReason(null);
+        messageMapper.updateById(message);
+
+        MessageType msgType = parseMessageType(message.getMsgType());
+        MessagePayload payload = reconstructPayload(msgType, message.getPayload(), message.getContent());
+        SenderType senderType = "ai".equals(message.getSenderType()) ? SenderType.AI : SenderType.AGENT;
+
+        Map<String, Object> channelMeta = identity != null && identity.getMeta() != null
+                ? new LinkedHashMap<>(identity.getMeta())
+                : new LinkedHashMap<>();
+        channelMeta.put("seq", message.getSeq());
+        channelMeta.put("createdAt", message.getCreatedAt());
+
+        OutboundMessage outbound = new OutboundMessage(
+                message.getId(),
+                lockedConv.getId(),
+                channel.getId(),
+                channel.getChannelType(),
+                identity != null ? identity.getExternalUid() : null,
+                lockedConv.getExternalConversationId(),
+                senderType,
+                message.getSenderId(),
+                msgType,
+                message.getContent(),
+                payload,
+                channelMeta
+        );
+
+        return new PreparedOutbound(lockedConv, channel, message, outbound, false);
+    }
+
+    private MessageType parseMessageType(String rawType) {
+        if (rawType == null || rawType.isBlank()) {
+            return MessageType.TEXT;
+        }
+        try {
+            return MessageType.valueOf(rawType.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            return MessageType.TEXT;
+        }
+    }
+
+    private MessagePayload reconstructPayload(MessageType msgType, Map<String, Object> payloadMap, String content) {
+        if (payloadMap == null || payloadMap.isEmpty()) {
+            return new TextPayload(content != null ? content : "");
+        }
+        try {
+            return switch (msgType) {
+                case IMAGE -> objectMapper.convertValue(payloadMap, ImagePayload.class);
+                case FILE -> objectMapper.convertValue(payloadMap, FilePayload.class);
+                case VIDEO -> objectMapper.convertValue(payloadMap, VideoPayload.class);
+                case CARD -> objectMapper.convertValue(payloadMap, CardPayload.class);
+                case EVENT -> objectMapper.convertValue(payloadMap, EventPayload.class);
+                case TEXT -> objectMapper.convertValue(payloadMap, TextPayload.class);
+            };
+        } catch (IllegalArgumentException ex) {
+            return new TextPayload(content != null ? content : "");
+        }
     }
 
     private CompletedOutbound completeDelivery(Long conversationId, Long messageId, DeliveryResult result) {

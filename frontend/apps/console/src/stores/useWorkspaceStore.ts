@@ -13,6 +13,9 @@ interface WorkspaceState {
   wsState: WsConnectionState;
   activeConversationId: string | null;
   messagesByConversation: Record<string, MessageView[]>;
+  typingUntilByConversation: Record<string, number>;
+  visitorReadSeqByConversation: Record<string, number>;
+  sendTypingFrame: ((conversationId: string, typing: boolean) => void) | null;
   setAuthSession: (token: string, agent: AgentView) => void;
   setCurrentAgent: (agent: AgentView | null) => void;
   clearAuthSession: (notice?: string) => void;
@@ -28,6 +31,9 @@ interface WorkspaceState {
     deliveryStatus: "pending" | "sent" | "failed",
     failureReason: string | null,
   ) => void;
+  setVisitorTyping: (conversationId: string, typing: boolean) => void;
+  setVisitorReadSeq: (conversationId: string, readSeq: number) => void;
+  setSendTypingFrame: (sender: ((conversationId: string, typing: boolean) => void) | null) => void;
 }
 
 function mergeSortedMessages(existing: MessageView[], incoming: MessageView[]): MessageView[] {
@@ -49,6 +55,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   wsState: "disconnected",
   activeConversationId: null,
   messagesByConversation: {},
+  typingUntilByConversation: {},
+  visitorReadSeqByConversation: {},
+  sendTypingFrame: null,
   setAuthSession: (token, agent) => {
     setAuthToken(token);
     set({
@@ -73,6 +82,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       wsState: "disconnected",
       activeConversationId: null,
       messagesByConversation: {},
+      typingUntilByConversation: {},
+      visitorReadSeqByConversation: {},
+      sendTypingFrame: null,
     });
   },
   clearAuthNotice: () => set({ authNotice: null }),
@@ -113,4 +125,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
         },
       };
     }),
+  setVisitorTyping: (conversationId, typing) =>
+    set((state) => {
+      const next = { ...state.typingUntilByConversation };
+      if (typing) {
+        next[conversationId] = Date.now() + 3500;
+      } else {
+        delete next[conversationId];
+      }
+      return { typingUntilByConversation: next };
+    }),
+  setVisitorReadSeq: (conversationId, readSeq) =>
+    set((state) => ({
+      visitorReadSeqByConversation: {
+        ...state.visitorReadSeqByConversation,
+        [conversationId]: Math.max(state.visitorReadSeqByConversation[conversationId] ?? 0, readSeq),
+      },
+    })),
+  setSendTypingFrame: (sendTypingFrame) => set({ sendTypingFrame }),
 }));

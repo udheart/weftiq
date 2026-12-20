@@ -21,6 +21,18 @@ interface WsErrorData {
   message?: string;
 }
 
+interface TypingFrameData {
+  conversationId?: string;
+  senderType?: string;
+  typing?: boolean;
+}
+
+interface ReadFrameData {
+  conversationId?: string;
+  reader?: string;
+  readSeq?: number;
+}
+
 /**
  * 坐席端实时 WebSocket 维护钩子：使用 JWT 令牌建连，支持自动心跳、指数退避重连及断线增量补拉。
  */
@@ -31,6 +43,9 @@ export function useAgentWebSocket(token: string | null) {
   const updateMessageStatus = useWorkspaceStore((state) => state.updateMessageStatus);
   const setConversationMessages = useWorkspaceStore((state) => state.setConversationMessages);
   const clearAuthSession = useWorkspaceStore((state) => state.clearAuthSession);
+  const setVisitorTyping = useWorkspaceStore((state) => state.setVisitorTyping);
+  const setVisitorReadSeq = useWorkspaceStore((state) => state.setVisitorReadSeq);
+  const setSendTypingFrame = useWorkspaceStore((state) => state.setSendTypingFrame);
   const hasConnectedOnceRef = useRef(false);
 
   useEffect(() => {
@@ -85,6 +100,11 @@ export function useAgentWebSocket(token: string | null) {
         if (disposed) return;
         reconnectAttempt = 0;
         setWsState("connected");
+        setSendTypingFrame((conversationId, typing) => {
+          if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "typing", conversationId, typing }));
+          }
+        });
         void queryClient.invalidateQueries({ queryKey: ["conversations"] });
         if (hasConnectedOnceRef.current) {
           void syncActiveConversationDelta();
@@ -105,6 +125,7 @@ export function useAgentWebSocket(token: string | null) {
             const incoming = frame.data as MessageView;
             upsertMessage(incoming);
             if (incoming.senderType === "visitor") {
+              setVisitorTyping(incoming.conversationId, false);
               notifyVisitorMessage(incoming.content || "[新附件消息]");
             }
             void queryClient.invalidateQueries({ queryKey: ["conversations"] });
@@ -117,6 +138,17 @@ export function useAgentWebSocket(token: string | null) {
               statusData.deliveryStatus,
               statusData.failureReason,
             );
+          } else if (frame.type === "typing" && frame.data) {
+            const typingData = frame.data as TypingFrameData;
+            if (typingData.senderType === "visitor" && typingData.conversationId) {
+              setVisitorTyping(typingData.conversationId, Boolean(typingData.typing));
+            }
+          } else if (frame.type === "conversation.read" && frame.data) {
+            const readData = frame.data as ReadFrameData;
+            if (readData.reader === "visitor" && readData.conversationId) {
+              setVisitorReadSeq(readData.conversationId, Number(readData.readSeq ?? 0));
+              void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+            }
           } else if (frame.type === "conversation.updated") {
             void queryClient.invalidateQueries({ queryKey: ["conversations"] });
           } else if (frame.type === "error" && frame.data) {
@@ -133,6 +165,7 @@ export function useAgentWebSocket(token: string | null) {
 
       socket.onclose = () => {
         clearTimers();
+        setSendTypingFrame(null);
         if (disposed || authRejected) return;
         setWsState("disconnected");
         const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 15_000);
@@ -151,7 +184,19 @@ export function useAgentWebSocket(token: string | null) {
       disposed = true;
       clearTimers();
       socket?.close();
+      setSendTypingFrame(null);
       setWsState("disconnected");
     };
-  }, [clearAuthSession, queryClient, setConversationMessages, setWsState, token, updateMessageStatus, upsertMessage]);
+  }, [
+    clearAuthSession,
+    queryClient,
+    setConversationMessages,
+    setSendTypingFrame,
+    setVisitorReadSeq,
+    setVisitorTyping,
+    setWsState,
+    token,
+    updateMessageStatus,
+    upsertMessage,
+  ]);
 }

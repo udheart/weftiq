@@ -105,7 +105,7 @@ public class WidgetController {
                 visitorUid.trim()
         );
         if (activeOpt.isEmpty()) {
-            return new ActiveWidgetConversationView(null, null, 0L, List.of());
+            return new ActiveWidgetConversationView(null, null, 0L, 0, List.of());
         }
 
         ConversationEntity conv = activeOpt.get();
@@ -118,6 +118,7 @@ public class WidgetController {
                 String.valueOf(conv.getId()),
                 conv.getStatus(),
                 conv.getLastSeq(),
+                conv.getUnreadAgentCount(),
                 messages
         );
     }
@@ -134,6 +135,7 @@ public class WidgetController {
             String conversationId,
             String status,
             Long lastSeq,
+            Integer unreadAgentCount,
             List<MessageEventPayload> messages
     ) {
     }

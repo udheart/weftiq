@@ -3,6 +3,7 @@ package com.weftiq.server.ws;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.weftiq.core.channel.ChannelService;
+import com.weftiq.core.conversation.ConversationService;
 import com.weftiq.core.exception.ErrorCode;
 import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.messaging.InboundMessageService;
@@ -45,17 +46,20 @@ public class VisitorWebSocketHandler extends TextWebSocketHandler {
 
     private final ChannelService channelService;
     private final InboundMessageService inboundMessageService;
+    private final ConversationService conversationService;
     private final WebSocketSessionRegistry sessionRegistry;
     private final ObjectMapper objectMapper;
 
     public VisitorWebSocketHandler(
             ChannelService channelService,
             InboundMessageService inboundMessageService,
+            ConversationService conversationService,
             WebSocketSessionRegistry sessionRegistry,
             ObjectMapper objectMapper
     ) {
         this.channelService = channelService;
         this.inboundMessageService = inboundMessageService;
+        this.conversationService = conversationService;
         this.sessionRegistry = sessionRegistry;
         this.objectMapper = objectMapper;
     }
@@ -105,6 +109,31 @@ public class VisitorWebSocketHandler extends TextWebSocketHandler {
             String type = root.path("type").asText("");
             if ("ping".equals(type)) {
                 sessionRegistry.sendDirect(safeSession, new RealtimeEvent("pong", null));
+                return;
+            }
+            if ("conversation.read".equals(type)) {
+                Long channelId = (Long) session.getAttributes().get(ATTR_CHANNEL_ID);
+                String visitorUid = (String) session.getAttributes().get(ATTR_VISITOR_UID);
+                Long convId = parseLongId(textOrNull(root, "conversationId"));
+                conversationService.markReadByVisitor(channelId, visitorUid, convId);
+                return;
+            }
+            if ("typing".equals(type)) {
+                Long channelId = (Long) session.getAttributes().get(ATTR_CHANNEL_ID);
+                String visitorUid = (String) session.getAttributes().get(ATTR_VISITOR_UID);
+                Long convId = parseLongId(textOrNull(root, "conversationId"));
+                boolean typing = root.path("typing").asBoolean(true);
+                conversationService.resolveAgentRoutingTarget(channelId, visitorUid, convId)
+                        .ifPresent(target -> {
+                            Map<String, Object> typingPayload = new LinkedHashMap<>();
+                            typingPayload.put("conversationId", String.valueOf(target.conversationId()));
+                            typingPayload.put("senderType", "visitor");
+                            typingPayload.put("typing", typing);
+                            sessionRegistry.publishToAgents(
+                                    target.assigneeAgentId(),
+                                    new RealtimeEvent("typing", typingPayload)
+                            );
+                        });
                 return;
             }
             if (!"message.send".equals(type)) {
@@ -267,6 +296,17 @@ public class VisitorWebSocketHandler extends TextWebSocketHandler {
             return null;
         }
         return node.get(field).asLong();
+    }
+
+    private static Long parseLongId(String raw) {
+        if (isBlank(raw)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static boolean isBlank(String value) {

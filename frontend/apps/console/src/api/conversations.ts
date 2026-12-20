@@ -16,6 +16,7 @@ export interface ConversationItemView {
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
   unreadAgentCount: number;
+  unreadVisitorCount: number;
   replyDeadlineAt: string | null;
   replyQuotaRemaining: number | null;
   createdAt: string;
@@ -81,6 +82,18 @@ export function sendAgentMessage(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function retryAgentMessage(
+  conversationId: string,
+  messageId: string,
+): Promise<MessageView> {
+  return apiRequest<MessageView>(
+    `/api/v1/conversations/${conversationId}/messages/${messageId}/retry`,
+    {
+      method: "POST",
+    },
+  );
 }
 
 export function assignConversation(conversationId: string, agentId?: string): Promise<unknown> {

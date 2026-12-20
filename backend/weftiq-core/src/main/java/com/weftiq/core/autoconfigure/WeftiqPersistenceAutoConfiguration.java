@@ -27,6 +27,7 @@ import com.weftiq.core.persistence.mapper.VisitorIdentityMapper;
 import com.weftiq.core.persistence.mapper.VisitorMapper;
 import com.weftiq.core.quickreply.QuickReplyService;
 import com.weftiq.core.routing.LeastLoadedRoutingStrategy;
+import com.weftiq.core.visitor.VisitorService;
 import com.weftiq.spi.AiCopilotProvider;
 import com.weftiq.spi.ChannelAdapter;
 import com.weftiq.spi.auth.AuthTokenService;
@@ -233,5 +234,16 @@ public class WeftiqPersistenceAutoConfiguration {
                 channelMapper,
                 aiInteractionMapper
         );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(VisitorService.class)
+    public VisitorService visitorService(
+            VisitorMapper visitorMapper,
+            VisitorIdentityMapper visitorIdentityMapper,
+            ConversationMapper conversationMapper,
+            ChannelMapper channelMapper
+    ) {
+        return new VisitorService(visitorMapper, visitorIdentityMapper, conversationMapper, channelMapper);
     }
 }

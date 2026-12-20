@@ -26,6 +26,7 @@ interface ActiveConversationResponse {
   conversationId: string | null;
   status: string | null;
   lastSeq: number;
+  unreadAgentCount?: number;
   messages: Array<{
     id: string;
     clientMsgId?: string | null;
@@ -330,6 +331,8 @@ function WidgetApp({
   const [draft, setDraft] = useState("");
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [agentTyping, setAgentTyping] = useState(false);
+  const [agentReadSeq, setAgentReadSeq] = useState(0);
 
   const openRef = useRef(open);
   openRef.current = open;
@@ -337,6 +340,15 @@ function WidgetApp({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const listBottomRef = useRef<HTMLDivElement | null>(null);
   const lastSeqRef = useRef(0);
+  const conversationIdRef = useRef<string | null>(null);
+  const typingClearTimerRef = useRef<number | null>(null);
+  const lastTypingSentRef = useRef(0);
+
+  const emitVisitorRead = () => {
+    const ws = socketRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !conversationIdRef.current) return;
+    ws.send(JSON.stringify({ type: "conversation.read", conversationId: conversationIdRef.current }));
+  };
 
   const syncHistory = async (afterSeq = 0) => {
     try {
@@ -345,6 +357,12 @@ function WidgetApp({
       const res = await fetch(url);
       if (!res.ok) return;
       const data = (await res.json()) as ActiveConversationResponse;
+      if (data.conversationId) {
+        conversationIdRef.current = data.conversationId;
+      }
+      if (data.unreadAgentCount === 0 && data.lastSeq > 0) {
+        setAgentReadSeq((prev) => Math.max(prev, data.lastSeq));
+      }
       if (data.messages && data.messages.length > 0) {
         const mapped: WidgetMessage[] = data.messages.map((m) => ({
           id: m.id,
@@ -427,6 +445,9 @@ function WidgetApp({
           const frame = JSON.parse(String(event.data)) as { type: string; data?: Record<string, unknown> };
           if (frame.type === "message.ack" && frame.data) {
             const ack = frame.data;
+            if (ack.conversationId) {
+              conversationIdRef.current = String(ack.conversationId);
+            }
             const seq = Number(ack.seq ?? 0);
             if (seq > lastSeqRef.current) lastSeqRef.current = seq;
             setMessages((prev) =>
@@ -444,6 +465,9 @@ function WidgetApp({
             );
           } else if (frame.type === "message.created" && frame.data) {
             const raw = frame.data;
+            if (raw.conversationId) {
+              conversationIdRef.current = String(raw.conversationId);
+            }
             const incoming: WidgetMessage = {
               id: String(raw.id),
               clientMsgId: raw.clientMsgId ? String(raw.clientMsgId) : null,
@@ -455,9 +479,35 @@ function WidgetApp({
               createdAt: raw.createdAt ? String(raw.createdAt) : null,
             };
             if (incoming.seq > lastSeqRef.current) lastSeqRef.current = incoming.seq;
+            if (incoming.senderType !== "visitor") {
+              setAgentTyping(false);
+            }
             setMessages((prev) => mergeMessages(prev, [incoming]));
             if (!openRef.current && incoming.senderType !== "visitor") {
               setUnreadCount((c) => c + 1);
+            } else if (openRef.current && incoming.senderType !== "visitor") {
+              emitVisitorRead();
+            }
+          } else if (frame.type === "conversation.read" && frame.data) {
+            if (frame.data.reader === "agent") {
+              const readSeq = Number(frame.data.readSeq ?? 0);
+              if (readSeq > 0) {
+                setAgentReadSeq((prev) => Math.max(prev, readSeq));
+              }
+            }
+          } else if (frame.type === "typing" && frame.data) {
+            if (frame.data.senderType === "agent") {
+              const isTyping = Boolean(frame.data.typing);
+              setAgentTyping(isTyping);
+              if (typingClearTimerRef.current !== null) {
+                window.clearTimeout(typingClearTimerRef.current);
+                typingClearTimerRef.current = null;
+              }
+              if (isTyping) {
+                typingClearTimerRef.current = window.setTimeout(() => {
+                  setAgentTyping(false);
+                }, 3500);
+              }
             }
           } else if (frame.type === "error" && frame.data) {
             setErrorMsg(String(frame.data.message ?? "连接或发送异常"));
@@ -486,6 +536,9 @@ function WidgetApp({
     return () => {
       disposed = true;
       clearTimers();
+      if (typingClearTimerRef.current !== null) {
+        window.clearTimeout(typingClearTimerRef.current);
+      }
       socketRef.current?.close();
     };
   }, [channelKey, serverUrl, visitorUid]);
@@ -493,9 +546,27 @@ function WidgetApp({
   useEffect(() => {
     if (open) {
       setUnreadCount(0);
+      emitVisitorRead();
       listBottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [open, messages.length]);
+  }, [open, messages.length, agentTyping]);
+
+  const handleDraftInput = (value: string) => {
+    setDraft(value);
+    const ws = socketRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !value.trim()) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current >= 2000) {
+      lastTypingSentRef.current = now;
+      ws.send(
+        JSON.stringify({
+          type: "typing",
+          conversationId: conversationIdRef.current,
+          typing: true,
+        }),
+      );
+    }
+  };
 
   const handleSend = () => {
     const content = draft.trim();
@@ -519,6 +590,7 @@ function WidgetApp({
     setMessages((prev) => [...prev, optimistic]);
     setDraft("");
     setErrorMsg(null);
+    lastTypingSentRef.current = 0;
     ws.send(
       JSON.stringify({
         type: "message.send",
@@ -643,10 +715,21 @@ function WidgetApp({
                       msg.content
                     )}
                   </div>
-                  {msg.pending && <div class="meta">发送中...</div>}
+                  {msg.pending ? (
+                    <div class="meta">发送中...</div>
+                  ) : (
+                    isVisitor && <div class="meta">{msg.seq <= agentReadSeq ? "已读" : "已送达"}</div>
+                  )}
                 </div>
               );
             })}
+            {agentTyping && (
+              <div class="row agent">
+                <div class="bubble" style="color:#64748b;font-size:12px;">
+                  客服正在输入...
+                </div>
+              </div>
+            )}
             <div ref={listBottomRef} />
           </div>
 
@@ -680,7 +763,7 @@ function WidgetApp({
               type="text"
               value={draft}
               placeholder={uploading ? "正在上传文件..." : "输入您的问题，按 Enter 发送..."}
-              onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
+              onInput={(e) => handleDraftInput((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();

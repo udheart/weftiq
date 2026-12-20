@@ -3,6 +3,7 @@ package com.weftiq.server.ws;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.weftiq.core.auth.AuthService;
+import com.weftiq.core.conversation.ConversationService;
 import com.weftiq.core.exception.ErrorCode;
 import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.persistence.entity.AgentEntity;
@@ -31,15 +32,18 @@ public class AgentWebSocketHandler extends TextWebSocketHandler {
     private static final String ATTR_SAFE_SESSION = "safeSession";
 
     private final AuthService authService;
+    private final ConversationService conversationService;
     private final WebSocketSessionRegistry sessionRegistry;
     private final ObjectMapper objectMapper;
 
     public AgentWebSocketHandler(
             AuthService authService,
+            ConversationService conversationService,
             WebSocketSessionRegistry sessionRegistry,
             ObjectMapper objectMapper
     ) {
         this.authService = authService;
+        this.conversationService = conversationService;
         this.sessionRegistry = sessionRegistry;
         this.objectMapper = objectMapper;
     }
@@ -80,8 +84,32 @@ public class AgentWebSocketHandler extends TextWebSocketHandler {
         WebSocketSession safeSession = getSafeSession(session);
         try {
             JsonNode root = objectMapper.readTree(message.getPayload());
-            if ("ping".equals(root.path("type").asText(""))) {
+            String type = root.path("type").asText("");
+            if ("ping".equals(type)) {
                 sessionRegistry.sendDirect(safeSession, new RealtimeEvent("pong", null));
+                return;
+            }
+            if ("typing".equals(type)) {
+                String rawConvId = root.path("conversationId").asText("");
+                if (!rawConvId.isBlank()) {
+                    try {
+                        long convId = Long.parseLong(rawConvId.trim());
+                        boolean typing = root.path("typing").asBoolean(true);
+                        conversationService.resolveVisitorRoutingTarget(convId).ifPresent(target -> {
+                            Map<String, Object> typingPayload = new LinkedHashMap<>();
+                            typingPayload.put("conversationId", String.valueOf(convId));
+                            typingPayload.put("senderType", "agent");
+                            typingPayload.put("typing", typing);
+                            sessionRegistry.publishToVisitor(
+                                    target.channelId(),
+                                    target.externalUid(),
+                                    new RealtimeEvent("typing", typingPayload)
+                            );
+                        });
+                    } catch (NumberFormatException ignored) {
+                        // 忽略非法会话 ID 的输入状态帧
+                    }
+                }
             }
         } catch (Exception ex) {
             sessionRegistry.sendDirect(safeSession, new RealtimeEvent(

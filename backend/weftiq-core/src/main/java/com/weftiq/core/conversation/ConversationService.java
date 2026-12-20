@@ -20,6 +20,7 @@ import com.weftiq.spi.im.RealtimeEvent;
 import com.weftiq.spi.im.RealtimeEventPublisher;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -173,7 +174,145 @@ public class ConversationService {
                 conv.getAssigneeAgentId(),
                 new RealtimeEvent("conversation.updated", RealtimeEventPayloads.toConversationPayload(conv))
         );
+
+        VisitorIdentityEntity identity = findVisitorIdentity(conv.getChannelId(), conv.getVisitorId());
+        if (identity != null) {
+            Map<String, Object> readEvent = new LinkedHashMap<>();
+            readEvent.put("conversationId", String.valueOf(conv.getId()));
+            readEvent.put("reader", "agent");
+            readEvent.put("readSeq", conv.getLastSeq() != null ? conv.getLastSeq() : 0L);
+            eventPublisher.publishToVisitor(
+                    conv.getChannelId(),
+                    identity.getExternalUid(),
+                    new RealtimeEvent("conversation.read", readEvent)
+            );
+        }
         return conv;
+    }
+
+    /**
+     * 访客侧上报已读回执：清零访客未读计数并实时通知坐席工作台。
+     */
+    @Transactional
+    public Optional<ConversationEntity> markReadByVisitor(Long channelId, String externalUid, Long conversationId) {
+        VisitorIdentityEntity identity = visitorIdentityMapper.selectOne(
+                new LambdaQueryWrapper<VisitorIdentityEntity>()
+                        .eq(VisitorIdentityEntity::getChannelId, channelId)
+                        .eq(VisitorIdentityEntity::getExternalUid, externalUid)
+        );
+        if (identity == null) {
+            return Optional.empty();
+        }
+
+        ConversationEntity target = null;
+        if (conversationId != null) {
+            ConversationEntity locked = conversationMapper.selectOne(
+                    new LambdaQueryWrapper<ConversationEntity>()
+                            .eq(ConversationEntity::getId, conversationId)
+                            .last("FOR UPDATE")
+            );
+            if (locked != null
+                    && channelId.equals(locked.getChannelId())
+                    && identity.getVisitorId().equals(locked.getVisitorId())) {
+                target = locked;
+            }
+        }
+        if (target == null) {
+            target = conversationMapper.selectOne(
+                    new LambdaQueryWrapper<ConversationEntity>()
+                            .eq(ConversationEntity::getChannelId, channelId)
+                            .eq(ConversationEntity::getVisitorId, identity.getVisitorId())
+                            .in(ConversationEntity::getStatus, ACTIVE_STATUSES)
+                            .orderByDesc(ConversationEntity::getCreatedAt)
+                            .last("LIMIT 1 FOR UPDATE")
+            );
+        }
+        if (target == null) {
+            return Optional.empty();
+        }
+
+        if (target.getUnreadVisitorCount() != null && target.getUnreadVisitorCount() > 0) {
+            target.setUnreadVisitorCount(0);
+            conversationMapper.updateById(target);
+            eventPublisher.publishToAgents(
+                    target.getAssigneeAgentId(),
+                    new RealtimeEvent("conversation.updated", RealtimeEventPayloads.toConversationPayload(target))
+            );
+        }
+
+        Map<String, Object> readEvent = new LinkedHashMap<>();
+        readEvent.put("conversationId", String.valueOf(target.getId()));
+        readEvent.put("reader", "visitor");
+        readEvent.put("readSeq", target.getLastSeq() != null ? target.getLastSeq() : 0L);
+        eventPublisher.publishToAgents(
+                target.getAssigneeAgentId(),
+                new RealtimeEvent("conversation.read", readEvent)
+        );
+        return Optional.of(target);
+    }
+
+    /**
+     * 解析会话对应的访客推送目标（供坐席端“正在输入”等轻帧直转）。
+     */
+    public Optional<VisitorRoutingTarget> resolveVisitorRoutingTarget(Long conversationId) {
+        if (conversationId == null) {
+            return Optional.empty();
+        }
+        ConversationEntity conv = conversationMapper.selectById(conversationId);
+        if (conv == null) {
+            return Optional.empty();
+        }
+        VisitorIdentityEntity identity = findVisitorIdentity(conv.getChannelId(), conv.getVisitorId());
+        if (identity == null || identity.getExternalUid() == null || identity.getExternalUid().isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(new VisitorRoutingTarget(conv.getChannelId(), identity.getExternalUid()));
+    }
+
+    /**
+     * 解析访客对应的会话与目标坐席（供访客端“正在输入”等轻帧直转）。
+     */
+    public Optional<AgentRoutingTarget> resolveAgentRoutingTarget(Long channelId, String externalUid, Long conversationId) {
+        VisitorIdentityEntity identity = visitorIdentityMapper.selectOne(
+                new LambdaQueryWrapper<VisitorIdentityEntity>()
+                        .eq(VisitorIdentityEntity::getChannelId, channelId)
+                        .eq(VisitorIdentityEntity::getExternalUid, externalUid)
+        );
+        if (identity == null) {
+            return Optional.empty();
+        }
+        ConversationEntity conv = null;
+        if (conversationId != null) {
+            ConversationEntity candidate = conversationMapper.selectById(conversationId);
+            if (candidate != null
+                    && channelId.equals(candidate.getChannelId())
+                    && identity.getVisitorId().equals(candidate.getVisitorId())) {
+                conv = candidate;
+            }
+        }
+        if (conv == null) {
+            conv = conversationMapper.selectOne(
+                    new LambdaQueryWrapper<ConversationEntity>()
+                            .eq(ConversationEntity::getChannelId, channelId)
+                            .eq(ConversationEntity::getVisitorId, identity.getVisitorId())
+                            .in(ConversationEntity::getStatus, ACTIVE_STATUSES)
+                            .orderByDesc(ConversationEntity::getCreatedAt)
+                            .last("LIMIT 1")
+            );
+        }
+        if (conv == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new AgentRoutingTarget(conv.getId(), conv.getAssigneeAgentId()));
+    }
+
+    private VisitorIdentityEntity findVisitorIdentity(Long channelId, Long visitorId) {
+        return visitorIdentityMapper.selectOne(
+                new LambdaQueryWrapper<VisitorIdentityEntity>()
+                        .eq(VisitorIdentityEntity::getChannelId, channelId)
+                        .eq(VisitorIdentityEntity::getVisitorId, visitorId)
+                        .last("LIMIT 1")
+        );
     }
 
     @Transactional
@@ -241,5 +380,11 @@ public class ConversationService {
             VisitorEntity visitor,
             ChannelEntity channel
     ) {
+    }
+
+    public record VisitorRoutingTarget(Long channelId, String externalUid) {
+    }
+
+    public record AgentRoutingTarget(Long conversationId, Long assigneeAgentId) {
     }
 }

@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Bot,
   Check,
+  CheckCheck,
   CheckCircle2,
   Clock,
   Download,
@@ -12,6 +13,7 @@ import {
   Inbox,
   MessageSquare,
   Paperclip,
+  RotateCcw,
   Send,
   Tag,
   UserCheck,
@@ -27,6 +29,7 @@ import {
   listConversations,
   markConversationRead,
   resolveConversation,
+  retryAgentMessage,
   sendAgentMessage,
   updateConversationTags,
   type ConversationItemView,
@@ -35,6 +38,7 @@ import {
 import { uploadAgentMedia } from "../api/media";
 import { listQuickReplies } from "../api/quickReplies";
 import { AiCopilotPanel } from "../components/AiCopilotPanel";
+import { VisitorProfilePanel } from "../components/VisitorProfilePanel";
 import { cn } from "../lib/utils";
 import { useWorkspaceStore } from "../stores/useWorkspaceStore";
 
@@ -85,6 +89,9 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const messagesByConversation = useWorkspaceStore((state) => state.messagesByConversation);
   const setConversationMessages = useWorkspaceStore((state) => state.setConversationMessages);
   const upsertMessage = useWorkspaceStore((state) => state.upsertMessage);
+  const typingUntilByConversation = useWorkspaceStore((state) => state.typingUntilByConversation);
+  const visitorReadSeqByConversation = useWorkspaceStore((state) => state.visitorReadSeqByConversation);
+  const sendTypingFrame = useWorkspaceStore((state) => state.sendTypingFrame);
 
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const [draft, setDraft] = useState("");
@@ -93,9 +100,11 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [quickPickerOpen, setQuickPickerOpen] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
+  const [typingTick, setTypingTick] = useState(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const adoptedRef = useRef<{ interactionId: string; originalText: string } | null>(null);
+  const lastTypingSentRef = useRef(0);
 
   const { data: conversations = [], isLoading: loadingList } = useQuery({
     queryKey: ["conversations"],
@@ -186,9 +195,22 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
     ? (messagesByConversation[activeConversationId] ?? [])
     : [];
 
+  const activeTypingUntil = activeConversationId
+    ? (typingUntilByConversation[activeConversationId] ?? 0)
+    : 0;
+  const isVisitorTyping = activeTypingUntil > Date.now() && typingTick >= 0;
+
+  useEffect(() => {
+    if (!activeTypingUntil) return;
+    const remaining = activeTypingUntil - Date.now();
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setTypingTick((t) => t + 1), remaining + 50);
+    return () => window.clearTimeout(timer);
+  }, [activeTypingUntil]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeConversationId, activeMessages.length]);
+  }, [activeConversationId, activeMessages.length, isVisitorTyping]);
 
   const sendMutation = useMutation({
     mutationFn: (payload: SendAgentMessagePayload) => {
@@ -252,6 +274,19 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
     },
   });
 
+  const retryMutation = useMutation({
+    mutationFn: ({ conversationId, messageId }: { conversationId: string; messageId: string }) =>
+      retryAgentMessage(conversationId, messageId),
+    onSuccess: (retried) => {
+      setSendError(null);
+      upsertMessage(retried);
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    },
+    onError: (err) => {
+      setSendError(err instanceof ApiRequestError ? err.message : "消息重试失败");
+    },
+  });
+
   const handleAddTag = () => {
     if (!activeConversation) return;
     const cleaned = tagDraft.trim();
@@ -278,7 +313,22 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const handleSend = () => {
     const trimmed = draft.trim();
     if (!trimmed || sendMutation.isPending) return;
+    if (activeConversationId && sendTypingFrame) {
+      sendTypingFrame(activeConversationId, false);
+      lastTypingSentRef.current = 0;
+    }
     sendMutation.mutate({ msgType: "text", content: trimmed });
+  };
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value);
+    if (!activeConversationId || !sendTypingFrame || isClosed) return;
+    if (!value.trim() || value.startsWith("/")) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current >= 2000) {
+      lastTypingSentRef.current = now;
+      sendTypingFrame(activeConversationId, true);
+    }
   };
 
   const handleUploadAndSend = async (file: File) => {
@@ -619,19 +669,54 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                       </div>
                       <div className="mt-1 flex items-center gap-1.5 px-1 text-[11px] text-slate-400">
                         <span>{formatTime(msg.createdAt)}</span>
-                        {isAgentSide && msg.deliveryStatus === "sent" && (
-                          <Check className="h-3 w-3 text-emerald-500" />
-                        )}
+                        {isAgentSide && msg.deliveryStatus === "sent" && (() => {
+                          const readSeq = activeConversationId
+                            ? (visitorReadSeqByConversation[activeConversationId] ?? 0)
+                            : 0;
+                          const isReadByVisitor =
+                            (activeConversation.unreadVisitorCount ?? 0) === 0 || readSeq >= msg.seq;
+                          return isReadByVisitor ? (
+                            <span className="inline-flex items-center gap-0.5 text-emerald-600">
+                              <CheckCheck className="h-3 w-3" />
+                              已读
+                            </span>
+                          ) : (
+                            <Check className="h-3 w-3 text-slate-400" />
+                          );
+                        })()}
                         {isAgentSide && msg.deliveryStatus === "failed" && (
-                          <span className="inline-flex items-center gap-1 text-rose-500">
+                          <span className="inline-flex items-center gap-1.5 text-rose-500">
                             <AlertCircle className="h-3 w-3" />
-                            {msg.failureReason || "发送失败"}
+                            <span>{msg.failureReason || "发送失败"}</span>
+                            {!isClosed && (
+                              <button
+                                type="button"
+                                disabled={retryMutation.isPending}
+                                onClick={() =>
+                                  retryMutation.mutate({
+                                    conversationId: activeConversation.id,
+                                    messageId: msg.id,
+                                  })
+                                }
+                                className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                                重试
+                              </button>
+                            )}
                           </span>
                         )}
                       </div>
                     </div>
                   );
                 })
+              )}
+              {isVisitorTyping && (
+                <div className="flex items-start">
+                  <div className="rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-500 shadow-2xs">
+                    访客正在输入...
+                  </div>
+                </div>
               )}
               <div ref={bottomRef} />
             </div>
@@ -719,7 +804,7 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                   rows={2}
                   value={draft}
                   disabled={isClosed || !currentAgentId}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => handleDraftChange(e.target.value)}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
                   placeholder={
@@ -748,86 +833,98 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
         )}
       </section>
 
-      {/* 右栏：访客档案与插件插槽 */}
-      <aside className="hidden flex-col gap-4 overflow-y-auto border-l border-slate-200 bg-white p-4 lg:col-span-3 lg:flex">
-        <div className="rounded-xl border border-slate-200 p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            访客与会话信息
-          </h3>
-          {activeConversation ? (
-            <dl className="mt-3 space-y-2.5 text-xs">
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-400">访客昵称</dt>
-                <dd className="font-medium text-slate-800">
-                  {activeConversation.visitorName ?? "-"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-400">来源渠道</dt>
-                <dd className="font-medium text-slate-800">
-                  {activeConversation.channelName ??
-                    CHANNEL_LABELS[activeConversation.channelType ?? ""] ??
-                    "-"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-400">协同模式</dt>
-                <dd className="font-medium text-slate-800">{activeConversation.handlingMode}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-400">当前消息数</dt>
-                <dd className="font-medium text-slate-800">{activeConversation.lastSeq}</dd>
-              </div>
-              <div className="border-t border-slate-100 pt-2.5">
-                <div className="mb-2 flex items-center gap-1 text-slate-400">
-                  <Tag className="h-3 w-3" />
-                  <span>会话标签</span>
+      {/* 右栏：访客档案、会话标签与插件插槽 */}
+      <aside className="hidden flex-col gap-3 overflow-y-auto border-l border-slate-200 bg-white p-4 lg:col-span-3 lg:flex">
+        {activeConversation ? (
+          <>
+            <VisitorProfilePanel
+              visitorId={activeConversation.visitorId}
+              activeConversationId={activeConversation.id}
+              onSelectConversation={(convId) => {
+                if (filterTab !== "all" && !filteredConversations.some((c) => c.id === convId)) {
+                  setFilterTab("all");
+                }
+                setActiveConversationId(convId);
+              }}
+            />
+
+            <div className="rounded-xl border border-slate-200 p-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                会话属性与标签
+              </h3>
+              <dl className="mt-3 space-y-2 text-xs">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">来源渠道</dt>
+                  <dd className="font-medium text-slate-800">
+                    {activeConversation.channelName ??
+                      CHANNEL_LABELS[activeConversation.channelType ?? ""] ??
+                      "-"}
+                  </dd>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(activeConversation.tags ?? []).map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700"
-                    >
-                      #{tag}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveTag(tag)}
-                        className="rounded-full hover:bg-indigo-100"
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">协同模式</dt>
+                  <dd className="font-medium text-slate-800">{activeConversation.handlingMode}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">当前消息数</dt>
+                  <dd className="font-medium text-slate-800">{activeConversation.lastSeq}</dd>
+                </div>
+                <div className="border-t border-slate-100 pt-2.5">
+                  <div className="mb-2 flex items-center gap-1 text-slate-400">
+                    <Tag className="h-3 w-3" />
+                    <span>会话标签</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(activeConversation.tags ?? []).map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700"
                       >
-                        <X className="h-2.5 w-2.5" />
-                      </button>
-                    </span>
-                  ))}
+                        #{tag}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(tag)}
+                          className="rounded-full hover:bg-indigo-100"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex gap-1.5">
+                    <input
+                      value={tagDraft}
+                      onChange={(e) => setTagDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddTag();
+                        }
+                      }}
+                      placeholder="添加标签，按 Enter..."
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-slate-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={!tagDraft.trim() || tagsMutation.isPending}
+                      onClick={handleAddTag}
+                      className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      添加
+                    </button>
+                  </div>
                 </div>
-                <div className="mt-2 flex gap-1.5">
-                  <input
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddTag();
-                      }
-                    }}
-                    placeholder="添加标签，按 Enter..."
-                    className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-slate-400"
-                  />
-                  <button
-                    type="button"
-                    disabled={!tagDraft.trim() || tagsMutation.isPending}
-                    onClick={handleAddTag}
-                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                  >
-                    添加
-                  </button>
-                </div>
-              </div>
-            </dl>
-          ) : (
+              </dl>
+            </div>
+          </>
+        ) : (
+          <div className="rounded-xl border border-slate-200 p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              客户档案与会话
+            </h3>
             <p className="mt-2 text-xs text-slate-400">选中会话后展示访客详情</p>
-          )}
-        </div>
+          </div>
+        )}
 
         <AiCopilotPanel
           conversationId={activeConversationId}
