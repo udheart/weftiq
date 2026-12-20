@@ -33,6 +33,7 @@ services:
       WEFTIQ_AI_EMBEDDING_API_KEY: ${WEFTIQ_AI_EMBEDDING_API_KEY:-}
     volumes:
       - ./deploy/application-prod.yml:/app/config/application.yml:ro
+      - weftiq_uploads:/app/data/uploads
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]
       interval: 10s
@@ -52,3 +53,4 @@ services:
 
 volumes:
   weftiq_mysql_data:
+  weftiq_uploads:

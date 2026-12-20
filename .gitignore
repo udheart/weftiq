@@ -27,6 +27,8 @@ frontend/**/.vite/
 *.tsbuildinfo
 
 # 日志与本地环境配置
+data/
+backend/data/
 *.log
 npm-debug.log*
 pnpm-debug.log*

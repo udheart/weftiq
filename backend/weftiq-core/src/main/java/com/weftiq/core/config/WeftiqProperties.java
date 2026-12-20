@@ -13,6 +13,7 @@ public class WeftiqProperties {
     private String version = "0.1.0-SNAPSHOT";
     private Auth auth = new Auth();
     private Ai ai = new Ai();
+    private Storage storage = new Storage();
 
     public String getVersion() {
         return version;
@@ -36,6 +37,14 @@ public class WeftiqProperties {
 
     public void setAi(Ai ai) {
         this.ai = ai;
+    }
+
+    public Storage getStorage() {
+        return storage;
+    }
+
+    public void setStorage(Storage storage) {
+        this.storage = storage;
     }
 
     /**
@@ -193,6 +202,31 @@ public class WeftiqProperties {
                     .map(String::trim)
                     .filter(s -> !s.isEmpty())
                     .toList();
+        }
+    }
+
+    /**
+     * 富媒体附件存储配置。
+     */
+    public static class Storage {
+
+        private String localDir = "./data/uploads";
+        private int maxFileSizeMb = 10;
+
+        public String getLocalDir() {
+            return localDir;
+        }
+
+        public void setLocalDir(String localDir) {
+            this.localDir = localDir;
+        }
+
+        public int getMaxFileSizeMb() {
+            return maxFileSizeMb;
+        }
+
+        public void setMaxFileSizeMb(int maxFileSizeMb) {
+            this.maxFileSizeMb = maxFileSizeMb;
         }
     }
 }

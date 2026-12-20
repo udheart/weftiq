@@ -29,3 +29,6 @@ weftiq:
     timeout-seconds: 30
     max-context-messages: 12
     handoff-keywords: 转人工,人工客服,投诉,找人工,真人客服
+  storage:
+    local-dir: /app/data/uploads
+    max-file-size-mb: 10

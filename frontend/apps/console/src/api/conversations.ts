@@ -62,9 +62,19 @@ export function listConversationMessages(
   return apiRequest<MessageView[]>(`/api/v1/conversations/${conversationId}/messages?${query.toString()}`);
 }
 
+export interface SendAgentMessagePayload {
+  clientMsgId?: string;
+  msgType?: "text" | "image" | "file";
+  content?: string;
+  mediaUrl?: string;
+  fileName?: string;
+  sizeBytes?: number;
+  mimeType?: string;
+}
+
 export function sendAgentMessage(
   conversationId: string,
-  payload: { clientMsgId?: string; content: string },
+  payload: SendAgentMessagePayload,
 ): Promise<MessageView> {
   return apiRequest<MessageView>(`/api/v1/conversations/${conversationId}/messages`, {
     method: "POST",

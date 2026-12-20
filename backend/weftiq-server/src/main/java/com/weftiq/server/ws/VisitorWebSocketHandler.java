@@ -9,7 +9,10 @@ import com.weftiq.core.messaging.InboundMessageService;
 import com.weftiq.core.messaging.InboundMessageService.InboundReceiveResult;
 import com.weftiq.core.persistence.entity.ChannelEntity;
 import com.weftiq.spi.im.RealtimeEvent;
+import com.weftiq.spi.message.FilePayload;
+import com.weftiq.spi.message.ImagePayload;
 import com.weftiq.spi.message.InboundMessage;
+import com.weftiq.spi.message.MessagePayload;
 import com.weftiq.spi.message.MessageType;
 import com.weftiq.spi.message.TextPayload;
 import com.weftiq.spi.message.VisitorSnapshot;
@@ -109,10 +112,59 @@ public class VisitorWebSocketHandler extends TextWebSocketHandler {
                 return;
             }
 
-            String content = root.path("content").asText(null);
-            if (isBlank(content)) {
-                sendError(safeSession, ErrorCode.VALIDATION_ERROR.getCode(), "消息内容不能为空");
-                return;
+            String rawMsgType = root.path("msgType").asText("text").trim().toLowerCase();
+            String rawContent = textOrNull(root, "content");
+            JsonNode payloadNode = root.path("payload");
+
+            MessageType msgType;
+            MessagePayload payload;
+            String content;
+            switch (rawMsgType) {
+                case "image" -> {
+                    String url = textOrNull(payloadNode, "url");
+                    if (isBlank(url)) {
+                        sendError(safeSession, ErrorCode.VALIDATION_ERROR.getCode(), "图片消息缺少有效的 url");
+                        return;
+                    }
+                    msgType = MessageType.IMAGE;
+                    payload = new ImagePayload(
+                            url,
+                            null,
+                            null,
+                            longOrNull(payloadNode, "sizeBytes"),
+                            textOrNull(payloadNode, "mimeType")
+                    );
+                    content = rawContent != null ? rawContent : "[图片]";
+                }
+                case "file" -> {
+                    String url = textOrNull(payloadNode, "url");
+                    if (isBlank(url)) {
+                        sendError(safeSession, ErrorCode.VALIDATION_ERROR.getCode(), "文件消息缺少有效的 url");
+                        return;
+                    }
+                    String fileName = textOrNull(payloadNode, "fileName");
+                    msgType = MessageType.FILE;
+                    payload = new FilePayload(
+                            url,
+                            fileName != null ? fileName : "附件",
+                            longOrNull(payloadNode, "sizeBytes"),
+                            textOrNull(payloadNode, "mimeType")
+                    );
+                    content = rawContent != null ? rawContent : (fileName != null ? fileName : "[文件]");
+                }
+                case "text" -> {
+                    if (isBlank(rawContent)) {
+                        sendError(safeSession, ErrorCode.VALIDATION_ERROR.getCode(), "消息内容不能为空");
+                        return;
+                    }
+                    msgType = MessageType.TEXT;
+                    payload = new TextPayload(rawContent);
+                    content = rawContent;
+                }
+                default -> {
+                    sendError(safeSession, ErrorCode.BAD_REQUEST.getCode(), "不支持的消息类型: " + rawMsgType);
+                    return;
+                }
             }
 
             Long channelId = (Long) session.getAttributes().get(ATTR_CHANNEL_ID);
@@ -132,9 +184,9 @@ public class VisitorWebSocketHandler extends TextWebSocketHandler {
                     null,
                     null,
                     clientMsgId,
-                    MessageType.TEXT,
-                    content.trim(),
-                    new TextPayload(content.trim()),
+                    msgType,
+                    content,
+                    payload,
                     null,
                     snapshot,
                     null,
@@ -199,12 +251,22 @@ public class VisitorWebSocketHandler extends TextWebSocketHandler {
     }
 
     private static String textOrNull(JsonNode node, String field) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
         JsonNode child = node.get(field);
         if (child == null || child.isNull()) {
             return null;
         }
         String text = child.asText();
         return isBlank(text) ? null : text.trim();
+    }
+
+    private static Long longOrNull(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            return null;
+        }
+        return node.get(field).asLong();
     }
 
     private static boolean isBlank(String value) {

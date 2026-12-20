@@ -15,7 +15,9 @@ interface WidgetMessage {
   clientMsgId?: string | null;
   seq: number;
   senderType: "visitor" | "agent" | "ai" | "system";
+  msgType?: string;
   content: string;
+  payload?: Record<string, unknown> | null;
   pending?: boolean;
   createdAt?: string | null;
 }
@@ -29,7 +31,9 @@ interface ActiveConversationResponse {
     clientMsgId?: string | null;
     seq: number;
     senderType: "visitor" | "agent" | "ai" | "system";
+    msgType?: string;
     content: string | null;
+    payload?: Record<string, unknown> | null;
     createdAt?: string | null;
   }>;
 }
@@ -213,6 +217,32 @@ const WIDGET_STYLES = `
     opacity: 0.4;
     cursor: not-allowed;
   }
+  .attach {
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #475569;
+    padding: 0 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .attach:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .img-msg {
+    max-width: 210px;
+    max-height: 180px;
+    border-radius: 8px;
+    display: block;
+    cursor: pointer;
+  }
+  .file-link {
+    color: inherit;
+    text-decoration: underline;
+    font-size: 12px;
+    word-break: break-all;
+  }
 `;
 
 function resolveVisitorUid(channelKey: string, explicit?: string): string {
@@ -236,6 +266,14 @@ function resolveHttpBase(serverUrl?: string): string {
     return "";
   }
   return serverUrl.trim().replace(/\/+$/, "");
+}
+
+function resolveMediaUrl(serverUrl: string | undefined, rawUrl: string): string {
+  if (/^https?:\/\//i.test(rawUrl)) {
+    return rawUrl;
+  }
+  const base = resolveHttpBase(serverUrl);
+  return base ? `${base}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}` : rawUrl;
 }
 
 function resolveWsUrl(serverUrl: string | undefined, channelKey: string, visitorUid: string): string {
@@ -290,11 +328,13 @@ function WidgetApp({
   const [messages, setMessages] = useState<WidgetMessage[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [draft, setDraft] = useState("");
+  const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const openRef = useRef(open);
   openRef.current = open;
   const socketRef = useRef<WebSocket | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const listBottomRef = useRef<HTMLDivElement | null>(null);
   const lastSeqRef = useRef(0);
 
@@ -311,7 +351,9 @@ function WidgetApp({
           clientMsgId: m.clientMsgId,
           seq: m.seq,
           senderType: m.senderType,
+          msgType: m.msgType ?? "text",
           content: m.content ?? "",
+          payload: m.payload ?? null,
           createdAt: m.createdAt,
         }));
         setMessages((prev) => {
@@ -407,7 +449,9 @@ function WidgetApp({
               clientMsgId: raw.clientMsgId ? String(raw.clientMsgId) : null,
               seq: Number(raw.seq ?? lastSeqRef.current + 1),
               senderType: (raw.senderType as WidgetMessage["senderType"]) ?? "agent",
+              msgType: raw.msgType ? String(raw.msgType) : "text",
               content: String(raw.content ?? ""),
+              payload: (raw.payload as Record<string, unknown> | null) ?? null,
               createdAt: raw.createdAt ? String(raw.createdAt) : null,
             };
             if (incoming.seq > lastSeqRef.current) lastSeqRef.current = incoming.seq;
@@ -479,10 +523,84 @@ function WidgetApp({
       JSON.stringify({
         type: "message.send",
         clientMsgId,
+        msgType: "text",
         content,
         displayName: visitorName,
       }),
     );
+  };
+
+  const handleFileUpload = async (file: File) => {
+    const ws = socketRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setErrorMsg("连接尚未就绪，请稍后重试");
+      return;
+    }
+    setUploading(true);
+    setErrorMsg(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const base = resolveHttpBase(serverUrl);
+      const res = await fetch(`${base}/api/v1/widget/upload?channelKey=${encodeURIComponent(channelKey)}`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        let msg = "上传失败";
+        try {
+          const err = (await res.json()) as { message?: string };
+          if (err.message) msg = err.message;
+        } catch {
+          // 忽略非 JSON 错误体
+        }
+        setErrorMsg(msg);
+        return;
+      }
+      const stored = (await res.json()) as {
+        url: string;
+        fileName: string;
+        mimeType: string;
+        sizeBytes: number;
+        image: boolean;
+      };
+      const clientMsgId = `w_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const msgType = stored.image ? "image" : "file";
+      const content = stored.image ? "[图片]" : stored.fileName;
+      const payload = {
+        url: stored.url,
+        fileName: stored.fileName,
+        sizeBytes: stored.sizeBytes,
+        mimeType: stored.mimeType,
+      };
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: clientMsgId,
+          clientMsgId,
+          seq: lastSeqRef.current + 0.5,
+          senderType: "visitor",
+          msgType,
+          content,
+          payload,
+          pending: true,
+        },
+      ]);
+      ws.send(
+        JSON.stringify({
+          type: "message.send",
+          clientMsgId,
+          msgType,
+          content,
+          payload,
+          displayName: visitorName,
+        }),
+      );
+    } catch {
+      setErrorMsg("网络异常，文件上传失败");
+    } finally {
+      setUploading(false);
+    }
   };
 
   const statusText =
@@ -505,10 +623,26 @@ function WidgetApp({
             {messages.map((msg) => {
               const isVisitor = msg.senderType === "visitor";
               const isAi = msg.senderType === "ai";
+              const mediaUrl =
+                typeof msg.payload?.url === "string"
+                  ? resolveMediaUrl(serverUrl, msg.payload.url)
+                  : null;
               return (
                 <div key={msg.id} class={`row ${isVisitor ? "visitor" : "agent"}`}>
                   {isAi && <div class="meta">AI 智能助手</div>}
-                  <div class="bubble">{msg.content}</div>
+                  <div class="bubble">
+                    {msg.msgType === "image" && mediaUrl ? (
+                      <a href={mediaUrl} target="_blank" rel="noreferrer">
+                        <img class="img-msg" src={mediaUrl} alt={msg.content || "图片"} />
+                      </a>
+                    ) : msg.msgType === "file" && mediaUrl ? (
+                      <a class="file-link" href={mediaUrl} target="_blank" rel="noreferrer">
+                        📎 {typeof msg.payload?.fileName === "string" ? msg.payload.fileName : msg.content}
+                      </a>
+                    ) : (
+                      msg.content
+                    )}
+                  </div>
                   {msg.pending && <div class="meta">发送中...</div>}
                 </div>
               );
@@ -520,10 +654,32 @@ function WidgetApp({
 
           <div class="composer">
             <input
+              ref={fileInputRef}
+              type="file"
+              style="display:none"
+              onChange={(e) => {
+                const input = e.currentTarget as HTMLInputElement;
+                const file = input.files?.[0];
+                input.value = "";
+                if (file) {
+                  void handleFileUpload(file);
+                }
+              }}
+            />
+            <button
+              type="button"
+              class="attach"
+              title="发送图片或文件"
+              disabled={uploading || wsStatus !== "connected"}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              📎
+            </button>
+            <input
               class="input"
               type="text"
               value={draft}
-              placeholder="输入您的问题，按 Enter 发送..."
+              placeholder={uploading ? "正在上传文件..." : "输入您的问题，按 Enter 发送..."}
               onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {

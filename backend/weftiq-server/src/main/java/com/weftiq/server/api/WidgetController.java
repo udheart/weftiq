@@ -8,15 +8,24 @@ import com.weftiq.core.messaging.RealtimeEventPayloads;
 import com.weftiq.core.messaging.RealtimeEventPayloads.MessageEventPayload;
 import com.weftiq.core.persistence.entity.ChannelEntity;
 import com.weftiq.core.persistence.entity.ConversationEntity;
+import com.weftiq.spi.storage.MediaStorageProvider;
+import com.weftiq.spi.storage.StoredMedia;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 网站访客端浮窗配置拉取、会话初始化与断线消息补拉接口。
@@ -31,10 +40,42 @@ public class WidgetController {
 
     private final ConversationService conversationService;
     private final ChannelService channelService;
+    private final MediaStorageProvider storageProvider;
 
-    public WidgetController(ConversationService conversationService, ChannelService channelService) {
+    public WidgetController(
+            ConversationService conversationService,
+            ChannelService channelService,
+            MediaStorageProvider storageProvider
+    ) {
         this.conversationService = conversationService;
         this.channelService = channelService;
+        this.storageProvider = storageProvider;
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public StoredMedia uploadMedia(
+            @RequestParam("channelKey") String channelKey,
+            @RequestParam("file") MultipartFile file
+    ) {
+        ChannelEntity channel = channelService.findByChannelKey(channelKey.trim())
+                .orElseThrow(() -> new WeftiqException(ErrorCode.CHANNEL_NOT_FOUND, "渠道标识不存在: " + channelKey));
+        if (!Boolean.TRUE.equals(channel.getEnabled())) {
+            throw new WeftiqException(ErrorCode.CHANNEL_DISABLED);
+        }
+        if (file == null || file.isEmpty()) {
+            throw new WeftiqException(ErrorCode.BAD_REQUEST, "请选择要上传的文件");
+        }
+        try (InputStream in = file.getInputStream()) {
+            return storageProvider.store(
+                    file.getOriginalFilename(),
+                    file.getContentType(),
+                    in,
+                    file.getSize()
+            );
+        } catch (IOException ex) {
+            throw new IllegalStateException("读取访客上传文件失败", ex);
+        }
     }
 
     @GetMapping("/config")

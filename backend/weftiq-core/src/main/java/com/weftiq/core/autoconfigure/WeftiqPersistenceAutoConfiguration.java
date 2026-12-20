@@ -10,6 +10,7 @@ import com.weftiq.core.ai.AiAssistantService;
 import com.weftiq.core.ai.AiAutoReplyTrigger;
 import com.weftiq.core.auth.AuthService;
 import com.weftiq.core.channel.ChannelService;
+import com.weftiq.core.channel.WebhookChannelAdapter;
 import com.weftiq.core.config.WeftiqProperties;
 import com.weftiq.core.conversation.ConversationService;
 import com.weftiq.core.messaging.InboundMessageService;
@@ -88,6 +89,12 @@ public class WeftiqPersistenceAutoConfiguration {
     @ConditionalOnMissingBean(ChannelService.class)
     public ChannelService channelService(ChannelMapper channelMapper) {
         return new ChannelService(channelMapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "webhookChannelAdapter")
+    public ChannelAdapter webhookChannelAdapter(ChannelMapper channelMapper, ObjectMapper objectMapper) {
+        return new WebhookChannelAdapter(channelMapper, objectMapper);
     }
 
     @Bean

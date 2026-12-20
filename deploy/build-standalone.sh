@@ -23,7 +23,7 @@ if [[ -z "$JAR_FILE" ]]; then
 fi
 
 cp "$JAR_FILE" "$OUT_DIR/weftiq-server.jar"
-sed 's#jdbc:mysql://mysql:3306#jdbc:mysql://127.0.0.1:3306#g' "$ROOT_DIR/deploy/application-prod.yml" > "$OUT_DIR/application.yml"
+sed -e 's#jdbc:mysql://mysql:3306#jdbc:mysql://127.0.0.1:3306#g' -e 's#/app/data/uploads#./data/uploads#g' "$ROOT_DIR/deploy/application-prod.yml" > "$OUT_DIR/application.yml"
 
 echo "打包完成！交付目录：$OUT_DIR"
 echo "  - weftiq-server.jar（含后端 API/WS + 工作台 SPA + /weftiq-widget.iife.js）"

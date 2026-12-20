@@ -13,6 +13,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
@@ -51,6 +52,12 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     public ApiError handleDuplicateKey(DuplicateKeyException ex) {
         return new ApiError(ErrorCode.CONFLICT.getCode(), ErrorCode.CONFLICT.getDefaultMessage());
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiError handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        return new ApiError(ErrorCode.MEDIA_TOO_LARGE.getCode(), ErrorCode.MEDIA_TOO_LARGE.getDefaultMessage());
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

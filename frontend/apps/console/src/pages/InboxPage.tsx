@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WeftiqPluginRegistry } from "@weftiq/plugin-api";
 import {
@@ -7,8 +7,11 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
+  FileText,
   Inbox,
   MessageSquare,
+  Paperclip,
   Send,
   UserCheck,
 } from "lucide-react";
@@ -23,7 +26,9 @@ import {
   resolveConversation,
   sendAgentMessage,
   type ConversationItemView,
+  type SendAgentMessagePayload,
 } from "../api/conversations";
+import { uploadAgentMedia } from "../api/media";
 import { AiCopilotPanel } from "../components/AiCopilotPanel";
 import { cn } from "../lib/utils";
 import { useWorkspaceStore } from "../stores/useWorkspaceStore";
@@ -59,6 +64,14 @@ function createClientMsgId(): string {
   return `ag-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function formatBytes(bytes: unknown): string {
+  const num = typeof bytes === "number" ? bytes : Number(bytes ?? 0);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const queryClient = useQueryClient();
   const currentAgentId = useWorkspaceStore((state) => state.currentAgent?.id ?? null);
@@ -71,7 +84,10 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const [draft, setDraft] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const adoptedRef = useRef<{ interactionId: string; originalText: string } | null>(null);
 
   const { data: conversations = [], isLoading: loadingList } = useQuery({
@@ -148,23 +164,25 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   }, [activeConversationId, activeMessages.length]);
 
   const sendMutation = useMutation({
-    mutationFn: (content: string) => {
+    mutationFn: (payload: SendAgentMessagePayload) => {
       if (!activeConversationId || !currentAgentId) {
         throw new Error("请先登录坐席账号");
       }
       return sendAgentMessage(activeConversationId, {
         clientMsgId: createClientMsgId(),
-        content,
+        ...payload,
       });
     },
-    onSuccess: (sent, submittedContent) => {
-      setDraft("");
+    onSuccess: (sent, submittedPayload) => {
+      if (!submittedPayload.msgType || submittedPayload.msgType === "text") {
+        setDraft("");
+      }
       setSendError(null);
       upsertMessage(sent);
       const adopted = adoptedRef.current;
-      if (adopted) {
+      if (adopted && submittedPayload.content) {
         adoptedRef.current = null;
-        const status = submittedContent.trim() === adopted.originalText.trim() ? "adopted" : "edited";
+        const status = submittedPayload.content.trim() === adopted.originalText.trim() ? "adopted" : "edited";
         void updateAiAdoption(adopted.interactionId, {
           adoptionStatus: status,
           replyMessageId: sent.id,
@@ -201,7 +219,50 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
   const handleSend = () => {
     const trimmed = draft.trim();
     if (!trimmed || sendMutation.isPending) return;
-    sendMutation.mutate(trimmed);
+    sendMutation.mutate({ msgType: "text", content: trimmed });
+  };
+
+  const handleUploadAndSend = async (file: File) => {
+    if (!activeConversationId || !currentAgentId || uploading) return;
+    setUploading(true);
+    setSendError(null);
+    try {
+      const stored = await uploadAgentMedia(file);
+      sendMutation.mutate({
+        msgType: stored.image ? "image" : "file",
+        mediaUrl: stored.url,
+        fileName: stored.fileName,
+        sizeBytes: stored.sizeBytes,
+        mimeType: stored.mimeType,
+      });
+    } catch (err) {
+      setSendError(err instanceof ApiRequestError ? err.message : "上传文件失败");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) {
+      void handleUploadAndSend(file);
+    }
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          event.preventDefault();
+          void handleUploadAndSend(file);
+          return;
+        }
+      }
+    }
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -456,7 +517,38 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                               : "rounded-bl-sm border border-slate-200 bg-white text-slate-800",
                         )}
                       >
-                        {msg.content || "[非文本消息]"}
+                        {msg.msgType === "image" && typeof msg.payload?.url === "string" ? (
+                          <img
+                            src={msg.payload.url}
+                            alt={msg.content || "图片消息"}
+                            onClick={() => setPreviewImageUrl(String(msg.payload?.url))}
+                            className="max-h-56 max-w-full cursor-zoom-in rounded-lg object-contain"
+                          />
+                        ) : msg.msgType === "file" && typeof msg.payload?.url === "string" ? (
+                          <a
+                            href={msg.payload.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-2.5 text-left hover:underline"
+                          >
+                            <FileText className="h-5 w-5 shrink-0 opacity-80" />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-medium">
+                                {typeof msg.payload.fileName === "string"
+                                  ? msg.payload.fileName
+                                  : msg.content || "下载附件"}
+                              </div>
+                              {Boolean(msg.payload.sizeBytes) && (
+                                <div className="text-[11px] opacity-70">
+                                  {formatBytes(msg.payload.sizeBytes)}
+                                </div>
+                              )}
+                            </div>
+                            <Download className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                          </a>
+                        ) : (
+                          msg.content || "[非文本消息]"
+                        )}
                       </div>
                       <div className="mt-1 flex items-center gap-1.5 px-1 text-[11px] text-slate-400">
                         <span>{formatTime(msg.createdAt)}</span>
@@ -486,18 +578,36 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
                 </div>
               )}
               <div className="flex items-end gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={handleFileChange}
+                />
+                <button
+                  type="button"
+                  title="上传图片或文件"
+                  disabled={isClosed || !currentAgentId || uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Paperclip className="h-4 w-4" />
+                </button>
                 <textarea
                   rows={2}
                   value={draft}
                   disabled={isClosed || !currentAgentId}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={handleKeyDown}
+                  onPaste={handlePaste}
                   placeholder={
                     isClosed
                       ? "该会话已解决关闭，无法继续回复"
-                      : !currentAgentId
-                        ? "请先在右上角选择当前坐席账号"
-                        : "输入回复内容，按 Enter 发送，Shift + Enter 换行..."
+                      : uploading
+                        ? "正在上传附件..."
+                        : !currentAgentId
+                          ? "请先登录坐席账号"
+                          : "输入回复内容（支持粘贴图片），按 Enter 发送..."
                   }
                   className="flex-1 resize-none rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-400"
                 />
@@ -580,6 +690,19 @@ export function InboxPage({ registry }: { registry: WeftiqPluginRegistry }) {
           </div>
         )}
       </aside>
+
+      {previewImageUrl && (
+        <div
+          onClick={() => setPreviewImageUrl(null)}
+          className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-slate-950/80 p-6"
+        >
+          <img
+            src={previewImageUrl}
+            alt="放大预览"
+            className="max-h-[90vh] max-w-[90vw] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

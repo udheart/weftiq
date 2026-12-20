@@ -15,10 +15,12 @@ import com.weftiq.core.persistence.entity.ConversationEntity;
 import com.weftiq.core.persistence.entity.MessageEntity;
 import com.weftiq.core.persistence.entity.VisitorEntity;
 import com.weftiq.server.auth.AuthContext;
+import com.weftiq.spi.message.FilePayload;
+import com.weftiq.spi.message.ImagePayload;
+import com.weftiq.spi.message.MessagePayload;
 import com.weftiq.spi.message.MessageType;
 import com.weftiq.spi.message.TextPayload;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -109,13 +111,67 @@ public class ConversationController {
             @Valid @RequestBody SendAgentMessageRequest request
     ) {
         AgentEntity current = AuthContext.requireCurrentAgent();
+        String rawType = request.msgType() == null || request.msgType().isBlank()
+                ? "text"
+                : request.msgType().trim().toLowerCase();
+
+        MessageType msgType;
+        MessagePayload payload;
+        String content;
+        switch (rawType) {
+            case "image" -> {
+                if (request.mediaUrl() == null || request.mediaUrl().isBlank()) {
+                    throw new WeftiqException(ErrorCode.VALIDATION_ERROR, "图片消息必须提供 mediaUrl");
+                }
+                msgType = MessageType.IMAGE;
+                payload = new ImagePayload(
+                        request.mediaUrl().trim(),
+                        null,
+                        null,
+                        request.sizeBytes(),
+                        request.mimeType()
+                );
+                content = request.content() != null && !request.content().isBlank()
+                        ? request.content().trim()
+                        : "[图片]";
+            }
+            case "file" -> {
+                if (request.mediaUrl() == null || request.mediaUrl().isBlank()) {
+                    throw new WeftiqException(ErrorCode.VALIDATION_ERROR, "文件消息必须提供 mediaUrl");
+                }
+                String safeName = request.fileName() != null && !request.fileName().isBlank()
+                        ? request.fileName().trim()
+                        : "附件";
+                msgType = MessageType.FILE;
+                payload = new FilePayload(
+                        request.mediaUrl().trim(),
+                        safeName,
+                        request.sizeBytes(),
+                        request.mimeType()
+                );
+                content = request.content() != null && !request.content().isBlank()
+                        ? request.content().trim()
+                        : safeName;
+            }
+            case "text" -> {
+                if (request.content() == null || request.content().isBlank()) {
+                    throw new WeftiqException(ErrorCode.VALIDATION_ERROR, "文本消息内容不能为空");
+                }
+                String trimmed = request.content().trim();
+                msgType = MessageType.TEXT;
+                payload = new TextPayload(trimmed);
+                content = trimmed;
+            }
+            default -> throw new WeftiqException(ErrorCode.BAD_REQUEST, "不支持的消息类型: " + rawType);
+        }
+
         MessageEntity sent = outboundMessageService.sendFromAgent(new SendAgentMessageCommand(
                 id,
                 current.getId(),
                 request.clientMsgId(),
-                MessageType.TEXT,
-                request.content().trim(),
-                new TextPayload(request.content().trim())
+                msgType,
+                content,
+                payload
         ));
         return RealtimeEventPayloads.toMessagePayload(sent);
     }
@@ -125,7 +181,12 @@ public class ConversationController {
 
     public record SendAgentMessageRequest(
             @Size(max = 64) String clientMsgId,
-            @NotBlank @Size(max = 4000) String content
+            @Size(max = 16) String msgType,
+            @Size(max = 4000) String content,
+            @Size(max = 1024) String mediaUrl,
+            @Size(max = 255) String fileName,
+            Long sizeBytes,
+            @Size(max = 128) String mimeType
     ) {
     }
 

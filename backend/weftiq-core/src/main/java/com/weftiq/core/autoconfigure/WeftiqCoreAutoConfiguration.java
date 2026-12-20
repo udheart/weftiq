@@ -6,6 +6,7 @@ import com.weftiq.core.auth.HmacJwtTokenService;
 import com.weftiq.core.channel.WebWidgetChannelAdapter;
 import com.weftiq.core.config.WeftiqProperties;
 import com.weftiq.core.edition.CommunityEditionInfoProvider;
+import com.weftiq.core.storage.LocalMediaStorageProvider;
 import com.weftiq.core.system.SystemInfoService;
 import com.weftiq.spi.AiCopilotProvider;
 import com.weftiq.spi.ChannelAdapter;
@@ -14,6 +15,7 @@ import com.weftiq.spi.WeftiqExtension;
 import com.weftiq.spi.auth.AuthTokenService;
 import com.weftiq.spi.im.RealtimeEvent;
 import com.weftiq.spi.im.RealtimeEventPublisher;
+import com.weftiq.spi.storage.MediaStorageProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -69,6 +71,12 @@ public class WeftiqCoreAutoConfiguration {
             ObjectProvider<ObjectMapper> objectMapperProvider
     ) {
         return new OpenAiCompatibleCopilotProvider(properties, objectMapperProvider.getIfAvailable(ObjectMapper::new));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(MediaStorageProvider.class)
+    public MediaStorageProvider mediaStorageProvider(WeftiqProperties properties) {
+        return new LocalMediaStorageProvider(properties);
     }
 
     @Bean

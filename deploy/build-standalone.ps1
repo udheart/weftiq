@@ -35,7 +35,9 @@ if (-not $jarFile) { throw '未找到生成的 weftiq-server Jar 文件' }
 
 Copy-Item $jarFile.FullName "$outDir\weftiq-server.jar" -Force
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-$prodCfg = [System.IO.File]::ReadAllText("$root\deploy\application-prod.yml", $utf8NoBom) -replace 'jdbc:mysql://mysql:3306', 'jdbc:mysql://127.0.0.1:3306'
+$prodCfg = [System.IO.File]::ReadAllText("$root\deploy\application-prod.yml", $utf8NoBom) `
+    -replace 'jdbc:mysql://mysql:3306', 'jdbc:mysql://127.0.0.1:3306' `
+    -replace '/app/data/uploads', './data/uploads'
 [System.IO.File]::WriteAllText("$outDir\application.yml", $prodCfg, $utf8NoBom)
 
 Write-Host "打包完成！交付目录：$outDir"

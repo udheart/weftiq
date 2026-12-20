@@ -5,6 +5,10 @@ server:
 spring:
   application:
     name: weftiq-server
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 15MB
   datasource:
     url: ${WEFTIQ_DB_URL:jdbc:mysql://127.0.0.1:3306/weftiq?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai}
     username: ${WEFTIQ_DB_USERNAME:root}
@@ -39,6 +43,9 @@ weftiq:
     timeout-seconds: 30
     max-context-messages: 12
     handoff-keywords: 转人工,人工客服,投诉,找人工,真人客服
+  storage:
+    local-dir: ./data/uploads
+    max-file-size-mb: 10
 
 management:
   endpoints:

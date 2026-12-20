@@ -35,7 +35,12 @@ public enum ErrorCode {
 
     AI_NOT_CONFIGURED("AI_NOT_CONFIGURED", 503, "AI 模型尚未启用，请先在配置文件中开启 weftiq.ai.enabled 并填写模型参数"),
     AI_PROVIDER_ERROR("AI_PROVIDER_ERROR", 502, "AI 模型调用失败，请稍后重试或检查模型配置"),
-    AI_INTERACTION_NOT_FOUND("AI_INTERACTION_NOT_FOUND", 404, "AI 交互记录不存在");
+    AI_INTERACTION_NOT_FOUND("AI_INTERACTION_NOT_FOUND", 404, "AI 交互记录不存在"),
+
+    MEDIA_INVALID_TYPE("MEDIA_INVALID_TYPE", 400, "不支持的文件类型"),
+    MEDIA_TOO_LARGE("MEDIA_TOO_LARGE", 400, "上传文件体积超出限制"),
+    MEDIA_NOT_FOUND("MEDIA_NOT_FOUND", 404, "请求的文件资源不存在"),
+    WEBHOOK_SIGNATURE_INVALID("WEBHOOK_SIGNATURE_INVALID", 401, "Webhook 签名校验未通过");
 
     private final String code;
     private final int httpStatus;
