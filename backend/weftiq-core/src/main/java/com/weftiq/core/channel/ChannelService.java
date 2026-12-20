@@ -34,6 +34,40 @@ public class ChannelService {
         return Optional.ofNullable(entity);
     }
 
+    public ChannelEntity getById(Long id) {
+        ChannelEntity entity = channelMapper.selectById(id);
+        if (entity == null) {
+            throw new WeftiqException(ErrorCode.CHANNEL_NOT_FOUND, "渠道配置不存在: " + id);
+        }
+        return entity;
+    }
+
+    public ChannelEntity updateChannel(Long id, UpdateChannelCommand command) {
+        ChannelEntity existing = getById(id);
+        if (command.name() != null && !command.name().isBlank()) {
+            existing.setName(command.name().trim());
+        }
+        if (command.aiMode() != null && !command.aiMode().isBlank()) {
+            String aiMode = command.aiMode().trim();
+            if (!ALLOWED_AI_MODES.contains(aiMode)) {
+                throw new WeftiqException(ErrorCode.CHANNEL_INVALID_AI_MODE, "不支持的 AI 协同模式: " + aiMode);
+            }
+            existing.setAiMode(aiMode);
+        }
+        if (command.config() != null) {
+            Map<String, Object> merged = existing.getConfig() != null
+                    ? new LinkedHashMap<>(existing.getConfig())
+                    : new LinkedHashMap<>();
+            merged.putAll(command.config());
+            existing.setConfig(merged);
+        }
+        if (command.enabled() != null) {
+            existing.setEnabled(command.enabled());
+        }
+        channelMapper.updateById(existing);
+        return existing;
+    }
+
     public ChannelEntity createChannel(CreateChannelCommand command) {
         String channelType = command.channelType().trim();
         String channelKey = command.channelKey().trim();
@@ -64,6 +98,14 @@ public class ChannelService {
     public record CreateChannelCommand(
             String channelType,
             String channelKey,
+            String name,
+            String aiMode,
+            Map<String, Object> config,
+            Boolean enabled
+    ) {
+    }
+
+    public record UpdateChannelCommand(
             String name,
             String aiMode,
             Map<String, Object> config,

@@ -1,0 +1,54 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${WEFTIQ_DB_PASSWORD:?请在 .env 中配置 WEFTIQ_DB_PASSWORD}
+      MYSQL_DATABASE: weftiq
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - weftiq_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      WEFTIQ_DB_PASSWORD: ${WEFTIQ_DB_PASSWORD:?请在 .env 中配置 WEFTIQ_DB_PASSWORD}
+      WEFTIQ_JWT_SECRET: ${WEFTIQ_JWT_SECRET:?请在 .env 中配置 WEFTIQ_JWT_SECRET}
+      WEFTIQ_AI_API_KEY: ${WEFTIQ_AI_API_KEY:-}
+      WEFTIQ_AI_EMBEDDING_API_KEY: ${WEFTIQ_AI_EMBEDDING_API_KEY:-}
+    volumes:
+      - ./deploy/application-prod.yml:/app/config/application.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${WEFTIQ_PORT:-8088}:80"
+
+volumes:
+  weftiq_mysql_data:

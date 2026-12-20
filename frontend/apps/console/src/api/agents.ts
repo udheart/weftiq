@@ -49,3 +49,10 @@ export function updateAgentEnabled(id: string, enabled: boolean): Promise<AgentV
     body: JSON.stringify({ enabled }),
   });
 }
+
+export function resetAgentPassword(id: string, newPassword: string): Promise<void> {
+  return apiRequest<void>(`/api/v1/agents/${id}/password`, {
+    method: "PATCH",
+    body: JSON.stringify({ newPassword }),
+  });
+}

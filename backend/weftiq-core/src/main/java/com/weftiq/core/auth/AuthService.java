@@ -113,6 +113,13 @@ public class AuthService {
         agentService.updateOnlineStatus(agentId, "offline");
     }
 
+    /**
+     * 修改当前已登录坐席密码。
+     */
+    public void changeOwnPassword(Long agentId, String currentPassword, String newPassword) {
+        agentService.changeOwnPassword(agentId, currentPassword, newPassword);
+    }
+
     public record SetupAdminCommand(
             String username,
             String email,

@@ -11,6 +11,7 @@ Thumbs.db
 # Java / Maven 构建产物
 backend/**/target/
 backend/target/
+dist-standalone/
 *.class
 *.jar
 *.war

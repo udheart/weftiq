@@ -1,10 +1,15 @@
 package com.weftiq.server.api;
 
+import com.weftiq.core.channel.ChannelService;
 import com.weftiq.core.conversation.ConversationService;
+import com.weftiq.core.exception.ErrorCode;
+import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.messaging.RealtimeEventPayloads;
 import com.weftiq.core.messaging.RealtimeEventPayloads.MessageEventPayload;
+import com.weftiq.core.persistence.entity.ChannelEntity;
 import com.weftiq.core.persistence.entity.ConversationEntity;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -14,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 网站访客端浮窗初始化与断线消息补拉接口。
+ * 网站访客端浮窗配置拉取、会话初始化与断线消息补拉接口。
  */
 @RestController
 @CrossOrigin(originPatterns = "*")
@@ -22,10 +27,29 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(prefix = "weftiq.persistence", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class WidgetController {
 
-    private final ConversationService conversationService;
+    private static final String DEFAULT_WELCOME = "您好，欢迎咨询织脉客服，请问有什么可以帮您？";
 
-    public WidgetController(ConversationService conversationService) {
+    private final ConversationService conversationService;
+    private final ChannelService channelService;
+
+    public WidgetController(ConversationService conversationService, ChannelService channelService) {
         this.conversationService = conversationService;
+        this.channelService = channelService;
+    }
+
+    @GetMapping("/config")
+    public WidgetConfigView getWidgetConfig(@RequestParam("channelKey") String channelKey) {
+        ChannelEntity channel = channelService.findByChannelKey(channelKey.trim())
+                .orElseThrow(() -> new WeftiqException(ErrorCode.CHANNEL_NOT_FOUND, "渠道标识不存在: " + channelKey));
+        Map<String, Object> cfg = channel.getConfig();
+        Object rawWelcome = cfg != null ? cfg.get("welcome") : null;
+        String welcome = rawWelcome instanceof String s && !s.isBlank() ? s.trim() : DEFAULT_WELCOME;
+        return new WidgetConfigView(
+                channel.getChannelKey(),
+                channel.getName(),
+                welcome,
+                Boolean.TRUE.equals(channel.getEnabled())
+        );
     }
 
     @GetMapping("/conversations/active")
@@ -55,6 +79,14 @@ public class WidgetController {
                 conv.getLastSeq(),
                 messages
         );
+    }
+
+    public record WidgetConfigView(
+            String channelKey,
+            String channelName,
+            String welcome,
+            boolean enabled
+    ) {
     }
 
     public record ActiveWidgetConversationView(

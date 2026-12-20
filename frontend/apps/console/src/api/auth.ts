@@ -52,3 +52,13 @@ export function logoutCurrentAgent(): Promise<void> {
     method: "POST",
   });
 }
+
+export function changeOwnPassword(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  return apiRequest<void>("/api/v1/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

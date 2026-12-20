@@ -73,6 +73,13 @@ public class AuthController {
         sessionRegistry.closeAgentSessions(current.getId());
     }
 
+    @PostMapping("/change-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        AgentEntity current = AuthContext.requireCurrentAgent();
+        authService.changeOwnPassword(current.getId(), request.currentPassword(), request.newPassword());
+    }
+
     public record AuthStatusView(boolean initialized) {
     }
 
@@ -87,6 +94,12 @@ public class AuthController {
     public record LoginRequest(
             @NotBlank @Size(max = 64) String username,
             @NotBlank @Size(max = 72) String password
+    ) {
+    }
+
+    public record ChangePasswordRequest(
+            @NotBlank @Size(max = 72) String currentPassword,
+            @NotBlank @Size(min = 6, max = 72) String newPassword
     ) {
     }
 

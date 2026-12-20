@@ -1,0 +1,22 @@
+# 织脉 · Weftiq Linux systemd 服务模板（适用于无 Docker 物理机 / 单 Jar 部署）
+# 使用方式：
+#   1. 将构建产物 weftiq-server.jar 与 application.yml 放入 /opt/weftiq/
+#   2. 创建 /opt/weftiq/weftiq.env（chmod 600），填入 WEFTIQ_DB_PASSWORD、WEFTIQ_JWT_SECRET 等密钥
+#   3. 复制本文件至 /etc/systemd/system/weftiq.service
+#   4. 执行 systemctl daemon-reload && systemctl enable --now weftiq
+
+[Unit]
+Description=Weftiq Customer Support Server
+After=network.target mysql.service mysqld.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/weftiq
+EnvironmentFile=/opt/weftiq/weftiq.env
+ExecStart=/usr/bin/java -Xms512m -Xmx1024m -jar /opt/weftiq/weftiq-server.jar --spring.config.additional-location=file:/opt/weftiq/application.yml
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

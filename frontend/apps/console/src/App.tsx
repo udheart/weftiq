@@ -1,13 +1,14 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPluginRegistry, type WeftiqPlugin, type WeftiqPluginRegistry } from "@weftiq/plugin-api";
-import { Globe, LogOut, MessageSquare, Plug, RefreshCw, Users } from "lucide-react";
+import { Globe, KeyRound, LogOut, MessageSquare, Plug, RefreshCw, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { updateAgentStatus, type AgentStatus } from "./api/agents";
 import { fetchAuthStatus, fetchCurrentAgent, logoutCurrentAgent } from "./api/auth";
 import { setUnauthorizedListener } from "./api/client";
 import { fetchSystemInfo } from "./api/system";
+import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import { useAgentWebSocket } from "./hooks/useAgentWebSocket";
 import { cn } from "./lib/utils";
 import { AgentsPage } from "./pages/AgentsPage";
@@ -29,6 +30,7 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
   const wsState = useWorkspaceStore((state) => state.wsState);
   const setAgentStatus = useWorkspaceStore((state) => state.setAgentStatus);
   const clearAuthSession = useWorkspaceStore((state) => state.clearAuthSession);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   const { data: systemInfo, isError } = useQuery({
     queryKey: ["system-info"],
@@ -204,6 +206,15 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
 
             <button
               type="button"
+              onClick={() => setPasswordModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              改密
+            </button>
+
+            <button
+              type="button"
               onClick={toggleLanguage}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
@@ -238,6 +249,10 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
             <Route path="*" element={<Navigate to="/inbox" replace />} />
           </Routes>
         </main>
+        <ChangePasswordModal
+          open={passwordModalOpen}
+          onClose={() => setPasswordModalOpen(false)}
+        />
       </div>
     </div>
   );

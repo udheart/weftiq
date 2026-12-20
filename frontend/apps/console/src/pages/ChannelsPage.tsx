@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Check, Copy, ExternalLink, Plus, Radio } from "lucide-react";
-import { createChannel, listChannels } from "../api/channels";
+import { AlertCircle, Check, Copy, ExternalLink, Pencil, Plus, Radio } from "lucide-react";
+import { createChannel, listChannels, updateChannel, type ChannelView } from "../api/channels";
 import { ApiRequestError } from "../api/client";
 import { cn } from "../lib/utils";
 import { useWorkspaceStore } from "../stores/useWorkspaceStore";
@@ -26,7 +26,12 @@ export function ChannelsPage() {
   const [channelKey, setChannelKey] = useState("demo_web");
   const [aiMode, setAiMode] = useState("copilot");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editAiMode, setEditAiMode] = useState("copilot");
+  const [editWelcome, setEditWelcome] = useState("");
 
   const { data: channels = [], isLoading } = useQuery({
     queryKey: ["channels"],
@@ -52,6 +57,35 @@ export function ChannelsPage() {
       setErrorMsg(err instanceof ApiRequestError ? err.message : "创建渠道失败");
     },
   });
+
+  const updateMutation = useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: { name?: string; aiMode?: string; config?: Record<string, unknown>; enabled?: boolean };
+    }) => updateChannel(id, payload),
+    onSuccess: () => {
+      setActionError(null);
+      setEditingId(null);
+      void queryClient.invalidateQueries({ queryKey: ["channels"] });
+    },
+    onError: (err) => {
+      setActionError(err instanceof ApiRequestError ? err.message : "更新渠道失败");
+    },
+  });
+
+  const startEdit = (ch: ChannelView) => {
+    if (editingId === ch.id) {
+      setEditingId(null);
+      return;
+    }
+    setEditingId(ch.id);
+    setEditName(ch.name);
+    setEditAiMode(ch.aiMode);
+    setEditWelcome(typeof ch.config?.welcome === "string" ? ch.config.welcome : "");
+  };
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -165,6 +199,13 @@ export function ChannelsPage() {
             <span className="text-xs text-slate-400">共 {channels.length} 个</span>
           </div>
 
+          {actionError && (
+            <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+          )}
+
           {isLoading ? (
             <p className="mt-6 text-xs text-slate-400">正在加载渠道...</p>
           ) : channels.length === 0 ? (
@@ -180,16 +221,116 @@ export function ChannelsPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Radio className="h-4 w-4 text-emerald-600" />
+                      <Radio className={cn("h-4 w-4", ch.enabled ? "text-emerald-600" : "text-slate-400")} />
                       <span className="text-sm font-semibold text-slate-900">{ch.name}</span>
                       <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
                         {ch.channelType}
                       </span>
                     </div>
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                      {ch.enabled ? "已启用" : "已停用"}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          "rounded-full px-2.5 py-0.5 text-xs font-medium",
+                          ch.enabled
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-100 text-slate-500",
+                        )}
+                      >
+                        {ch.enabled ? "已启用" : "已停用"}
+                      </span>
+                      {isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => startEdit(ch)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            disabled={updateMutation.isPending}
+                            onClick={() =>
+                              updateMutation.mutate({ id: ch.id, payload: { enabled: !ch.enabled } })
+                            }
+                            className={cn(
+                              "rounded-lg border px-2 py-1 text-xs font-medium disabled:opacity-50",
+                              ch.enabled
+                                ? "border-rose-200 text-rose-700 hover:bg-rose-50"
+                                : "border-emerald-200 text-emerald-700 hover:bg-emerald-50",
+                            )}
+                          >
+                            {ch.enabled ? "停用" : "启用"}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
+
+                  {isAdmin && editingId === ch.id && (
+                    <div className="mt-3 space-y-2.5 rounded-lg border border-slate-100 bg-slate-50/70 p-3">
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600">渠道名称</label>
+                          <input
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600">AI 协同策略</label>
+                          <select
+                            value={editAiMode}
+                            onChange={(e) => setEditAiMode(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
+                          >
+                            {AI_MODE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600">访客端欢迎语</label>
+                        <input
+                          value={editWelcome}
+                          onChange={(e) => setEditWelcome(e.target.value)}
+                          placeholder="您好，欢迎咨询织脉客服，请问有什么可以帮您？"
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!editName.trim() || updateMutation.isPending}
+                          onClick={() =>
+                            updateMutation.mutate({
+                              id: ch.id,
+                              payload: {
+                                name: editName.trim(),
+                                aiMode: editAiMode,
+                                config: { welcome: editWelcome.trim() },
+                              },
+                            })
+                          }
+                          className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+                        >
+                          保存修改
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-500">
                     <span>

@@ -91,6 +91,16 @@ public class AgentController {
         return AgentView.from(updated);
     }
 
+    @PatchMapping("/{id}/password")
+    @RequireRole("admin")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody ResetPasswordRequest request
+    ) {
+        agentService.resetPassword(id, request.newPassword());
+    }
+
     public record CreateAgentRequest(
             @NotBlank @Size(max = 64) String username,
             @Email @Size(max = 128) String email,
@@ -109,6 +119,11 @@ public class AgentController {
 
     public record UpdateAgentEnabledRequest(
             @NotNull Boolean enabled
+    ) {
+    }
+
+    public record ResetPasswordRequest(
+            @NotBlank @Size(min = 6, max = 72) String newPassword
     ) {
     }
 

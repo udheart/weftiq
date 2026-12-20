@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Plus, Users } from "lucide-react";
+import { AlertCircle, CheckCircle2, KeyRound, Plus, Users } from "lucide-react";
 import {
   createAgent,
   listAgents,
+  resetAgentPassword,
   updateAgentEnabled,
   updateAgentStatus,
   type AgentStatus,
@@ -26,6 +27,9 @@ export function AgentsPage() {
   const [maxConcurrentChats, setMaxConcurrentChats] = useState(10);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
+  const [resetNewPassword, setResetNewPassword] = useState("");
 
   const { data: agents = [], isLoading } = useQuery({
     queryKey: ["agents"],
@@ -79,6 +83,21 @@ export function AgentsPage() {
     },
     onError: (err) => {
       setActionError(err instanceof ApiRequestError ? err.message : "更新账号状态失败");
+    },
+  });
+
+  const resetPasswordMutation = useMutation({
+    mutationFn: ({ id, newPassword }: { id: string; newPassword: string }) =>
+      resetAgentPassword(id, newPassword),
+    onSuccess: () => {
+      setActionError(null);
+      setResetTargetId(null);
+      setResetNewPassword("");
+      setActionSuccess("密码重置成功");
+      window.setTimeout(() => setActionSuccess(null), 2500);
+    },
+    onError: (err) => {
+      setActionError(err instanceof ApiRequestError ? err.message : "重置密码失败");
     },
   });
 
@@ -210,6 +229,13 @@ export function AgentsPage() {
             </div>
           )}
 
+          {actionSuccess && (
+            <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <span>{actionSuccess}</span>
+            </div>
+          )}
+
           {isLoading ? (
             <p className="mt-6 text-xs text-slate-400">正在加载坐席列表...</p>
           ) : (
@@ -228,87 +254,138 @@ export function AgentsPage() {
                   <div
                     key={agent.id}
                     className={cn(
-                      "flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4",
+                      "rounded-xl border p-4",
                       isCurrent ? "border-slate-900 bg-slate-50/70" : "border-slate-200",
                       !agent.enabled && "opacity-65",
                     )}
                   >
-                    <div>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900">
+                            {agent.displayName}
+                          </span>
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                            {agent.username}
+                          </span>
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                            {agent.role === "admin" ? "管理员" : "坐席"}
+                          </span>
+                          {isCurrent && (
+                            <span className="rounded bg-slate-900 px-2 py-0.5 text-xs text-white">
+                              当前登录
+                            </span>
+                          )}
+                          {!agent.enabled && (
+                            <span className="rounded bg-rose-50 px-2 py-0.5 text-xs text-rose-700">
+                              已停用
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">
+                          上限 {agent.maxConcurrentChats} 会话
+                          {agent.email ? ` · ${agent.email}` : ""}
+                        </p>
+                      </div>
+
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900">
-                          {agent.displayName}
-                        </span>
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                          {agent.username}
-                        </span>
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
-                          {agent.role === "admin" ? "管理员" : "坐席"}
-                        </span>
-                        {isCurrent && (
-                          <span className="rounded bg-slate-900 px-2 py-0.5 text-xs text-white">
-                            当前登录
+                        {canChangeStatus ? (
+                          <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                            {statuses.map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                disabled={!agent.enabled || statusMutation.isPending}
+                                onClick={() => statusMutation.mutate({ id: agent.id, status: st })}
+                                className={cn(
+                                  "rounded-md px-2 py-1 font-medium transition-colors disabled:opacity-40",
+                                  agent.onlineStatus === st
+                                    ? st === "online"
+                                      ? "bg-emerald-600 text-white"
+                                      : st === "busy"
+                                        ? "bg-amber-500 text-white"
+                                        : "bg-slate-700 text-white"
+                                    : "text-slate-600 hover:bg-slate-100",
+                                )}
+                              >
+                                {statusLabels[st]}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-500">
+                            {statusLabels[agent.onlineStatus]}
                           </span>
                         )}
-                        {!agent.enabled && (
-                          <span className="rounded bg-rose-50 px-2 py-0.5 text-xs text-rose-700">
-                            已停用
-                          </span>
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetTargetId(resetTargetId === agent.id ? null : agent.id);
+                              setResetNewPassword("");
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            重置密码
+                          </button>
+                        )}
+
+                        {isAdmin && !isCurrent && (
+                          <button
+                            type="button"
+                            disabled={enabledMutation.isPending}
+                            onClick={() =>
+                              enabledMutation.mutate({ id: agent.id, enabled: !agent.enabled })
+                            }
+                            className={cn(
+                              "rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50",
+                              agent.enabled
+                                ? "border-rose-200 text-rose-700 hover:bg-rose-50"
+                                : "border-emerald-200 text-emerald-700 hover:bg-emerald-50",
+                            )}
+                          >
+                            {agent.enabled ? "停用" : "启用"}
+                          </button>
                         )}
                       </div>
-                      <p className="mt-1 text-xs text-slate-400">
-                        上限 {agent.maxConcurrentChats} 会话
-                        {agent.email ? ` · ${agent.email}` : ""}
-                      </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      {canChangeStatus ? (
-                        <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
-                          {statuses.map((st) => (
-                            <button
-                              key={st}
-                              type="button"
-                              disabled={!agent.enabled || statusMutation.isPending}
-                              onClick={() => statusMutation.mutate({ id: agent.id, status: st })}
-                              className={cn(
-                                "rounded-md px-2 py-1 font-medium transition-colors disabled:opacity-40",
-                                agent.onlineStatus === st
-                                  ? st === "online"
-                                    ? "bg-emerald-600 text-white"
-                                    : st === "busy"
-                                      ? "bg-amber-500 text-white"
-                                      : "bg-slate-700 text-white"
-                                  : "text-slate-600 hover:bg-slate-100",
-                              )}
-                            >
-                              {statusLabels[st]}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-500">
-                          {statusLabels[agent.onlineStatus]}
-                        </span>
-                      )}
-
-                      {isAdmin && !isCurrent && (
+                    {isAdmin && resetTargetId === agent.id && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                        <input
+                          type="password"
+                          value={resetNewPassword}
+                          onChange={(e) => setResetNewPassword(e.target.value)}
+                          placeholder="输入新密码（至少 6 位）"
+                          className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-slate-400"
+                        />
                         <button
                           type="button"
-                          disabled={enabledMutation.isPending}
+                          disabled={resetNewPassword.length < 6 || resetPasswordMutation.isPending}
                           onClick={() =>
-                            enabledMutation.mutate({ id: agent.id, enabled: !agent.enabled })
+                            resetPasswordMutation.mutate({
+                              id: agent.id,
+                              newPassword: resetNewPassword,
+                            })
                           }
-                          className={cn(
-                            "rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50",
-                            agent.enabled
-                              ? "border-rose-200 text-rose-700 hover:bg-rose-50"
-                              : "border-emerald-200 text-emerald-700 hover:bg-emerald-50",
-                          )}
+                          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
                         >
-                          {agent.enabled ? "停用" : "启用"}
+                          确认重置
                         </button>
-                      )}
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTargetId(null);
+                            setResetNewPassword("");
+                          }}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

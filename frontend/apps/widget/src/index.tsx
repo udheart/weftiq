@@ -284,6 +284,8 @@ function WidgetApp({
   visitorName?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [resolvedTitle, setResolvedTitle] = useState(title);
+  const [resolvedWelcome, setResolvedWelcome] = useState(welcome);
   const [wsStatus, setWsStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [messages, setMessages] = useState<WidgetMessage[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -331,6 +333,20 @@ function WidgetApp({
     let attempt = 0;
 
     void syncHistory(0);
+
+    // 尝试从服务端拉取该渠道的最新名称与欢迎语配置
+    void fetch(`${resolveHttpBase(serverUrl)}/api/v1/widget/config?channelKey=${encodeURIComponent(channelKey)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg: { channelName?: string; welcome?: string } | null) => {
+        if (!cfg || disposed) return;
+        if (cfg.channelName && title === "织脉在线客服") {
+          setResolvedTitle(cfg.channelName);
+        }
+        if (cfg.welcome && welcome === "您好，欢迎咨询织脉客服，请问有什么可以帮您？") {
+          setResolvedWelcome(cfg.welcome);
+        }
+      })
+      .catch(() => {});
 
     const clearTimers = () => {
       if (heartbeatTimer !== null) {
@@ -477,7 +493,7 @@ function WidgetApp({
       {open && (
         <div class="panel">
           <div class="header">
-            <span class="title">{title}</span>
+            <span class="title">{resolvedTitle}</span>
             <span class="conn">
               <span class={`dot ${wsStatus === "connected" ? "ok" : wsStatus === "connecting" ? "warn" : ""}`} />
               {statusText}
@@ -485,7 +501,7 @@ function WidgetApp({
           </div>
 
           <div class="messages">
-            <div class="welcome">{welcome}</div>
+            <div class="welcome">{resolvedWelcome}</div>
             {messages.map((msg) => {
               const isVisitor = msg.senderType === "visitor";
               const isAi = msg.senderType === "ai";

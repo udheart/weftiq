@@ -113,6 +113,27 @@ public class AgentService {
         return existing;
     }
 
+    /**
+     * 坐席校验原密码后自行修改登录密码。
+     */
+    public void changeOwnPassword(Long agentId, String currentPassword, String newPassword) {
+        AgentEntity existing = getById(agentId);
+        if (existing.getPasswordHash() == null || !passwordEncoder.matches(currentPassword, existing.getPasswordHash())) {
+            throw new WeftiqException(ErrorCode.AUTH_INVALID_CREDENTIALS, "当前密码不正确");
+        }
+        existing.setPasswordHash(passwordEncoder.encode(newPassword));
+        agentMapper.updateById(existing);
+    }
+
+    /**
+     * 管理员直接重置指定坐席的登录密码。
+     */
+    public void resetPassword(Long targetAgentId, String newPassword) {
+        AgentEntity existing = getById(targetAgentId);
+        existing.setPasswordHash(passwordEncoder.encode(newPassword));
+        agentMapper.updateById(existing);
+    }
+
     private static String normalizeBlankToNull(String value) {
         if (value == null || value.isBlank()) {
             return null;
