@@ -73,6 +73,7 @@ weftiq/
    export WEFTIQ_DB_PASSWORD="your-db-password"
    export WEFTIQ_JWT_SECRET="your-32-plus-char-jwt-secret"
    export WEFTIQ_AI_API_KEY=""
+   export WEFTIQ_AI_EMBEDDING_API_KEY=""
 
    java -jar /opt/weftiq/weftiq-server.jar --spring.config.additional-location=file:/opt/weftiq/application.yml
    ```
