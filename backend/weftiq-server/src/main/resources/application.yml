@@ -27,7 +27,7 @@ mybatis-plus:
     map-underscore-to-camel-case: true
 
 weftiq:
-  version: 0.1.0-SNAPSHOT
+  version: 1.1.0
   auth:
     jwt-secret: ${WEFTIQ_JWT_SECRET:}
     token-ttl-hours: 24

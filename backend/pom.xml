@@ -13,7 +13,7 @@
 
     <groupId>com.weftiq</groupId>
     <artifactId>weftiq-parent</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>1.1.0</version>
     <packaging>pom</packaging>
 
     <name>Weftiq Parent</name>
@@ -36,6 +36,7 @@
     <modules>
         <module>weftiq-spi</module>
         <module>weftiq-core</module>
+        <module>weftiq-web</module>
         <module>weftiq-server</module>
     </modules>
 
@@ -49,6 +50,11 @@
             <dependency>
                 <groupId>com.weftiq</groupId>
                 <artifactId>weftiq-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.weftiq</groupId>
+                <artifactId>weftiq-web</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

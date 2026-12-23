@@ -20,15 +20,23 @@ import com.weftiq.core.exception.ErrorCode;
 import com.weftiq.core.exception.WeftiqException;
 import com.weftiq.core.persistence.entity.AgentEntity;
 import com.weftiq.core.persistence.mapper.AgentMapper;
-import com.weftiq.server.api.GlobalExceptionHandler;
 import com.weftiq.spi.auth.AuthenticatedAgent;
 import com.weftiq.spi.auth.IssuedToken;
+import com.weftiq.spi.auth.PublicEndpointProvider;
+import com.weftiq.web.api.GlobalExceptionHandler;
+import com.weftiq.web.auth.AuthContext;
+import com.weftiq.web.auth.AuthInterceptor;
+import com.weftiq.web.auth.RequireRole;
+import com.weftiq.web.auth.WeftiqWebMvcConfig;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -203,6 +211,24 @@ class AuthFlowTests {
 
         // 请求结束后 ThreadLocal 上下文已清理
         assertThat(AuthContext.getCurrentAgent()).isNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void webMvcConfigMergesExtensionPublicEndpointProviders() {
+        ObjectProvider<PublicEndpointProvider> providers = mock(ObjectProvider.class);
+        when(providers.orderedStream()).thenReturn(Stream.of(
+                () -> List.of("/api/v1/callbacks/wechat/**", "  ", "/api/v1/auth/login"),
+                () -> List.of("/api/v1/callbacks/douyin/**")
+        ));
+
+        WeftiqWebMvcConfig config = new WeftiqWebMvcConfig(new AuthInterceptor(authService), providers);
+        List<String> resolved = config.resolvePublicPaths();
+
+        assertThat(resolved)
+                .contains("/api/v1/system/info", "/api/v1/webhooks/**", "/api/v1/callbacks/wechat/**", "/api/v1/callbacks/douyin/**")
+                .doesNotContain("  ")
+                .doesNotHaveDuplicates();
     }
 
     @RestController

@@ -1,12 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { WeftiqChannelTypeDefinition, WeftiqPluginRegistry } from "@weftiq/plugin-api";
 import { AlertCircle, Check, Copy, ExternalLink, Pencil, Plus, Radio } from "lucide-react";
 import { createChannel, listChannels, updateChannel, type ChannelView } from "../api/channels";
 import { ApiRequestError } from "../api/client";
 import { cn } from "../lib/utils";
 import { useWorkspaceStore } from "../stores/useWorkspaceStore";
 
-const CHANNEL_TYPE_OPTIONS = [
+const BUILTIN_CHANNEL_TYPE_OPTIONS = [
   { value: "web_widget", label: "网站客服 (web_widget)" },
   { value: "webhook", label: "开放 Webhook (webhook)" },
 ];
@@ -17,16 +18,34 @@ const AI_MODE_OPTIONS = [
   { value: "off", label: "关闭 AI (off)" },
 ];
 
-export function ChannelsPage() {
+export function ChannelsPage({ registry }: { registry?: WeftiqPluginRegistry }) {
   const queryClient = useQueryClient();
   const currentAgent = useWorkspaceStore((state) => state.currentAgent);
   const isAdmin = currentAgent?.role === "admin";
+  const pluginChannelMap = useMemo(() => {
+    const map = new Map<string, WeftiqChannelTypeDefinition>();
+    for (const def of registry?.channelTypes ?? []) {
+      map.set(def.type, def);
+    }
+    return map;
+  }, [registry]);
+  const channelTypeOptions = useMemo(
+    () => [
+      ...BUILTIN_CHANNEL_TYPE_OPTIONS,
+      ...(registry?.channelTypes ?? []).map((def) => ({
+        value: def.type,
+        label: def.label,
+      })),
+    ],
+    [registry],
+  );
   const [name, setName] = useState("官网在线客服");
   const [channelType, setChannelType] = useState("web_widget");
   const [channelKey, setChannelKey] = useState("demo_web");
   const [aiMode, setAiMode] = useState("copilot");
   const [callbackUrl, setCallbackUrl] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
+  const [pluginConfig, setPluginConfig] = useState<Record<string, unknown>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -36,6 +55,15 @@ export function ChannelsPage() {
   const [editWelcome, setEditWelcome] = useState("");
   const [editCallbackUrl, setEditCallbackUrl] = useState("");
   const [editWebhookSecret, setEditWebhookSecret] = useState("");
+  const [editPluginConfig, setEditPluginConfig] = useState<Record<string, unknown>>({});
+
+  const selectedPluginChannel = pluginChannelMap.get(channelType);
+
+  const handleChannelTypeChange = (nextType: string) => {
+    setChannelType(nextType);
+    const pluginDef = pluginChannelMap.get(nextType);
+    setPluginConfig(pluginDef?.defaultConfig ? { ...pluginDef.defaultConfig } : {});
+  };
 
   const { data: channels = [], isLoading } = useQuery({
     queryKey: ["channels"],
@@ -44,8 +72,9 @@ export function ChannelsPage() {
 
   const createMutation = useMutation({
     mutationFn: () => {
-      const config: Record<string, unknown> =
-        channelType === "webhook"
+      const config: Record<string, unknown> = selectedPluginChannel
+        ? pluginConfig
+        : channelType === "webhook"
           ? {
               ...(callbackUrl.trim() ? { callbackUrl: callbackUrl.trim() } : {}),
               ...(webhookSecret.trim() ? { webhookSecret: webhookSecret.trim() } : {}),
@@ -65,6 +94,7 @@ export function ChannelsPage() {
       setChannelKey("");
       setCallbackUrl("");
       setWebhookSecret("");
+      setPluginConfig(selectedPluginChannel?.defaultConfig ? { ...selectedPluginChannel.defaultConfig } : {});
       void queryClient.invalidateQueries({ queryKey: ["channels"] });
     },
     onError: (err) => {
@@ -101,6 +131,7 @@ export function ChannelsPage() {
     setEditWelcome(typeof ch.config?.welcome === "string" ? ch.config.welcome : "");
     setEditCallbackUrl(typeof ch.config?.callbackUrl === "string" ? ch.config.callbackUrl : "");
     setEditWebhookSecret(typeof ch.config?.webhookSecret === "string" ? ch.config.webhookSecret : "");
+    setEditPluginConfig(ch.config ? { ...ch.config } : {});
   };
 
   const handleSubmit = (event: FormEvent) => {
@@ -152,10 +183,10 @@ export function ChannelsPage() {
                 <label className="block text-xs font-medium text-slate-700">渠道类型</label>
                 <select
                   value={channelType}
-                  onChange={(e) => setChannelType(e.target.value)}
+                  onChange={(e) => handleChannelTypeChange(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
                 >
-                  {CHANNEL_TYPE_OPTIONS.map((opt) => (
+                  {channelTypeOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -187,6 +218,18 @@ export function ChannelsPage() {
                   ))}
                 </select>
               </div>
+
+              {selectedPluginChannel?.configForm && (() => {
+                const PluginConfigForm = selectedPluginChannel.configForm;
+                return (
+                  <PluginConfigForm
+                    mode="create"
+                    channelKey={channelKey}
+                    config={pluginConfig}
+                    onChange={setPluginConfig}
+                  />
+                );
+              })()}
 
               {channelType === "webhook" && (
                 <>
@@ -338,39 +381,56 @@ export function ChannelsPage() {
                           </select>
                         </div>
                       </div>
-                      {ch.channelType === "webhook" ? (
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {(() => {
+                        const pluginDef = pluginChannelMap.get(ch.channelType);
+                        if (pluginDef?.configForm) {
+                          const EditPluginForm = pluginDef.configForm;
+                          return (
+                            <EditPluginForm
+                              mode="edit"
+                              channelKey={ch.channelKey}
+                              config={editPluginConfig}
+                              onChange={setEditPluginConfig}
+                            />
+                          );
+                        }
+                        if (ch.channelType === "webhook") {
+                          return (
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-600">出站回调地址</label>
+                                <input
+                                  value={editCallbackUrl}
+                                  onChange={(e) => setEditCallbackUrl(e.target.value)}
+                                  placeholder="https://your-app.com/weftiq/callback"
+                                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-600">签名密钥 (webhookSecret)</label>
+                                <input
+                                  type="password"
+                                  value={editWebhookSecret}
+                                  onChange={(e) => setEditWebhookSecret(e.target.value)}
+                                  placeholder="留空则不校验签名"
+                                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
+                                />
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600">出站回调地址</label>
+                            <label className="block text-[11px] font-medium text-slate-600">访客端欢迎语</label>
                             <input
-                              value={editCallbackUrl}
-                              onChange={(e) => setEditCallbackUrl(e.target.value)}
-                              placeholder="https://your-app.com/weftiq/callback"
+                              value={editWelcome}
+                              onChange={(e) => setEditWelcome(e.target.value)}
+                              placeholder="您好，欢迎咨询织脉客服，请问有什么可以帮您？"
                               className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
                             />
                           </div>
-                          <div>
-                            <label className="block text-[11px] font-medium text-slate-600">签名密钥 (webhookSecret)</label>
-                            <input
-                              type="password"
-                              value={editWebhookSecret}
-                              onChange={(e) => setEditWebhookSecret(e.target.value)}
-                              placeholder="留空则不校验签名"
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600">访客端欢迎语</label>
-                          <input
-                            value={editWelcome}
-                            onChange={(e) => setEditWelcome(e.target.value)}
-                            placeholder="您好，欢迎咨询织脉客服，请问有什么可以帮您？"
-                            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-slate-400"
-                          />
-                        </div>
-                      )}
+                        );
+                      })()}
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
@@ -388,8 +448,9 @@ export function ChannelsPage() {
                               payload: {
                                 name: editName.trim(),
                                 aiMode: editAiMode,
-                                config:
-                                  ch.channelType === "webhook"
+                                config: pluginChannelMap.has(ch.channelType)
+                                  ? editPluginConfig
+                                  : ch.channelType === "webhook"
                                     ? {
                                         callbackUrl: editCallbackUrl.trim(),
                                         webhookSecret: editWebhookSecret.trim(),
@@ -458,6 +519,17 @@ export function ChannelsPage() {
                       </div>
                     </div>
                   )}
+
+                  {(() => {
+                    const pluginDef = pluginChannelMap.get(ch.channelType);
+                    if (!pluginDef?.cardExtra) return null;
+                    const CardExtra = pluginDef.cardExtra;
+                    return (
+                      <div className="mt-3 border-t border-slate-100 pt-3">
+                        <CardExtra channelKey={ch.channelKey} config={ch.config ?? {}} />
+                      </div>
+                    );
+                  })()}
 
                   {ch.channelType === "web_widget" && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">

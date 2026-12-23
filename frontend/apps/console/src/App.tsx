@@ -309,7 +309,7 @@ function ConsoleShell({ registry }: { registry: WeftiqPluginRegistry }) {
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/inbox" element={<InboxPage registry={registry} />} />
             <Route path="/quick-replies" element={<QuickRepliesPage />} />
-            <Route path="/channels" element={<ChannelsPage />} />
+            <Route path="/channels" element={<ChannelsPage registry={registry} />} />
             <Route path="/agents" element={<AgentsPage />} />
             {registry.routes.map((route) => {
               const RouteComponent = route.component;

@@ -5,11 +5,13 @@ WORKDIR /build
 COPY backend/pom.xml ./pom.xml
 COPY backend/weftiq-spi/pom.xml ./weftiq-spi/pom.xml
 COPY backend/weftiq-core/pom.xml ./weftiq-core/pom.xml
+COPY backend/weftiq-web/pom.xml ./weftiq-web/pom.xml
 COPY backend/weftiq-server/pom.xml ./weftiq-server/pom.xml
 RUN mvn -B dependency:go-offline
 
 COPY backend/weftiq-spi/src ./weftiq-spi/src
 COPY backend/weftiq-core/src ./weftiq-core/src
+COPY backend/weftiq-web/src ./weftiq-web/src
 COPY backend/weftiq-server/src ./weftiq-server/src
 RUN mvn -B package -DskipTests
 

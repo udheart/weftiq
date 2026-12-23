@@ -13,7 +13,7 @@
 
 ## 技术栈
 
-- **后端**：Java 17 · Spring Boot 3.4 · Maven 多模块（`weftiq-spi` / `weftiq-core` / `weftiq-server`）· MyBatis-Plus · MySQL 8.0 · Flyway · SpringDoc OpenAPI 3
+- **后端**：Java 17 · Spring Boot 3.4 · Maven 多模块（`weftiq-spi` / `weftiq-core` / `weftiq-web` / `weftiq-server`）· MyBatis-Plus · MySQL 8.0 · Flyway · SpringDoc OpenAPI 3
 - **前端工作台**：React 19 · TypeScript · Vite (SPA) · Tailwind CSS v4 · Zustand · TanStack Query · React Router · i18next
 - **访客端组件**：Preact · Vite Library Mode · Shadow DOM 隔离
 
@@ -25,7 +25,8 @@ weftiq/
 │   ├── pom.xml
 │   ├── weftiq-spi/            # 扩展契约接口层（CE/EE 公共边界）
 │   ├── weftiq-core/           # 社区版核心领域、持久层与默认实现
-│   └── weftiq-server/         # 社区版启动入口、REST API 与 WebSocket 网关
+│   ├── weftiq-web/            # 可复用 REST API、鉴权拦截与 WebSocket 网关层
+│   └── weftiq-server/         # 社区版启动入口与单 Jar 交付打包壳
 ├── frontend/                  # pnpm Workspace 前端多包工程
 │   ├── packages/plugin-api/   # 前端插件与插槽注册契约（CE/EE 公共边界）
 │   └── apps/
@@ -132,8 +133,8 @@ pnpm dev:widget    # 访客浮窗测试页（http://127.0.0.1:5174）
 
 ## CE / EE 双仓库扩展机制
 
-- **后端扩展**：私有库引入 `weftiq-spi` 与 `weftiq-core` 作为 Maven 依赖，通过实现 `WeftiqExtension`、`ChannelAdapter`、`AiCopilotProvider`、`AuthTokenService`、`MediaStorageProvider` 或覆盖 `@ConditionalOnMissingBean` Bean 装配企业级能力，无需修改社区版源码。
-- **前端扩展**：私有库引入 `@weftiq/plugin-api` 与坐席工作台外壳，通过 `registerPlugin(...)` 注册扩展路由、导航菜单与坐席侧边栏面板。
+- **后端扩展**：私有库引入 `weftiq-spi`、`weftiq-core` 与 `weftiq-web` 作为 Maven 依赖，通过实现 `WeftiqExtension`、`ChannelAdapter`、`AiCopilotProvider`、`AuthTokenService`、`PublicEndpointProvider`、`MediaStorageProvider` 或覆盖 `@ConditionalOnMissingBean` Bean 装配企业级能力，无需修改社区版源码。
+- **前端扩展**：私有库引入 `@weftiq/plugin-api` 与坐席工作台外壳，通过 `registerPlugin` / `WeftiqConsoleApp` 注册扩展路由、导航菜单、坐席侧边栏面板与扩展渠道类型表单（`channelTypes`）。
 
 ## 开源协议
 
