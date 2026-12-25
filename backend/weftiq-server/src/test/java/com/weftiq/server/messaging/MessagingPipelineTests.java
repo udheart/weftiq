@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -104,7 +105,7 @@ class MessagingPipelineTests {
 
         when(channelMapper.selectById(10L)).thenReturn(channel);
         when(visitorIdentityMapper.selectOne(any())).thenReturn(identity);
-        when(visitorMapper.selectById(20L)).thenReturn(visitor);
+        when(visitorMapper.selectOne(any())).thenReturn(visitor);
         when(conversationMapper.selectOne(any())).thenReturn(conv);
         when(messageMapper.selectOne(any())).thenReturn(existingMsg);
 
@@ -147,7 +148,7 @@ class MessagingPipelineTests {
 
         when(channelMapper.selectById(10L)).thenReturn(channel);
         when(visitorIdentityMapper.selectOne(any())).thenReturn(identity);
-        when(visitorMapper.selectById(20L)).thenReturn(visitor);
+        when(visitorMapper.selectOne(any())).thenReturn(visitor);
         when(conversationMapper.selectOne(any())).thenReturn(conv);
         when(messageMapper.selectOne(any())).thenReturn(null);
         when(messageMapper.insert(any(MessageEntity.class))).thenAnswer(inv -> {
@@ -270,6 +271,112 @@ class MessagingPipelineTests {
         assertThat(conv.getReplyQuotaRemaining()).isEqualTo(4);
         verify(adapter, times(1)).send(any(OutboundMessage.class));
         verify(eventPublisher, times(3)).publishToAgents(eq(99L), any(RealtimeEvent.class));
+    }
+
+    @Test
+    void inboundCleansOrphanVisitorOnConcurrentIdentityInsert() {
+        ChannelEntity channel = enabledChannel(10L, "web_widget");
+        VisitorIdentityEntity identity = new VisitorIdentityEntity();
+        identity.setVisitorId(20L);
+        identity.setChannelId(10L);
+        identity.setExternalUid("v-race");
+
+        VisitorEntity existingVisitor = new VisitorEntity();
+        existingVisitor.setId(20L);
+        existingVisitor.setDisplayName("已落库访客");
+
+        ConversationEntity conv = new ConversationEntity();
+        conv.setId(30L);
+        conv.setChannelId(10L);
+        conv.setVisitorId(20L);
+        conv.setStatus("open");
+        conv.setLastSeq(0L);
+        conv.setUnreadAgentCount(0);
+
+        when(channelMapper.selectById(10L)).thenReturn(channel);
+        when(visitorIdentityMapper.selectOne(any())).thenReturn(null, identity);
+        when(visitorMapper.insert(any(VisitorEntity.class))).thenAnswer(inv -> {
+            VisitorEntity entity = inv.getArgument(0);
+            entity.setId(201L);
+            return 1;
+        });
+        when(visitorIdentityMapper.insert(any(VisitorIdentityEntity.class)))
+                .thenThrow(new DuplicateKeyException("Duplicate entry for uk_visitor_identities_channel_uid"));
+        when(visitorMapper.selectOne(any())).thenReturn(existingVisitor);
+        when(conversationMapper.selectOne(any())).thenReturn(conv);
+        when(messageMapper.selectOne(any())).thenReturn(null);
+        when(messageMapper.insert(any(MessageEntity.class))).thenAnswer(inv -> {
+            MessageEntity entity = inv.getArgument(0);
+            entity.setId(60L);
+            entity.setCreatedAt(LocalDateTime.now());
+            return 1;
+        });
+
+        InboundMessageService service = new InboundMessageService(
+                channelMapper, visitorMapper, visitorIdentityMapper, conversationMapper,
+                messageMapper, routingStrategy, eventPublisher, objectMapper
+        );
+
+        InboundReceiveResult result = service.receive(new InboundMessage(
+                10L, "web_widget", "v-race", null, "ext-race-1", null,
+                MessageType.TEXT, "并发首次消息", new TextPayload("并发首次消息"),
+                null, null, null, Instant.now()
+        ));
+
+        verify(visitorMapper).deleteById(201L);
+        assertThat(result.conversation().getId()).isEqualTo(30L);
+        assertThat(result.message().getConversationId()).isEqualTo(30L);
+        assertThat(result.message().getSenderId()).isEqualTo(20L);
+    }
+
+    @Test
+    void inboundReusesExistingConversationOnActiveUniqueKeyConflict() {
+        ChannelEntity channel = enabledChannel(10L, "web_widget");
+        VisitorIdentityEntity identity = new VisitorIdentityEntity();
+        identity.setVisitorId(20L);
+        identity.setChannelId(10L);
+        identity.setExternalUid("v-conv-race");
+
+        VisitorEntity visitor = new VisitorEntity();
+        visitor.setId(20L);
+
+        ConversationEntity winnerConv = new ConversationEntity();
+        winnerConv.setId(30L);
+        winnerConv.setChannelId(10L);
+        winnerConv.setVisitorId(20L);
+        winnerConv.setStatus("open");
+        winnerConv.setLastSeq(1L);
+        winnerConv.setUnreadAgentCount(1);
+
+        when(channelMapper.selectById(10L)).thenReturn(channel);
+        when(visitorIdentityMapper.selectOne(any())).thenReturn(identity);
+        when(visitorMapper.selectOne(any())).thenReturn(visitor);
+        when(routingStrategy.assignAgent(10L, 20L)).thenReturn(Optional.empty());
+        when(conversationMapper.selectOne(any())).thenReturn(null, winnerConv);
+        when(conversationMapper.insert(any(ConversationEntity.class)))
+                .thenThrow(new DuplicateKeyException("Duplicate entry for uk_conv_channel_visitor_active"));
+        when(messageMapper.selectOne(any())).thenReturn(null);
+        when(messageMapper.insert(any(MessageEntity.class))).thenAnswer(inv -> {
+            MessageEntity entity = inv.getArgument(0);
+            entity.setId(61L);
+            entity.setCreatedAt(LocalDateTime.now());
+            return 1;
+        });
+
+        InboundMessageService service = new InboundMessageService(
+                channelMapper, visitorMapper, visitorIdentityMapper, conversationMapper,
+                messageMapper, routingStrategy, eventPublisher, objectMapper
+        );
+
+        InboundReceiveResult result = service.receive(new InboundMessage(
+                10L, "web_widget", "v-conv-race", null, "ext-race-2", null,
+                MessageType.TEXT, "并发创建会话消息", new TextPayload("并发创建会话消息"),
+                null, null, null, Instant.now()
+        ));
+
+        assertThat(result.conversation().getId()).isEqualTo(30L);
+        assertThat(result.message().getSeq()).isEqualTo(2L);
+        verify(conversationMapper, times(2)).selectOne(any());
     }
 
     private OutboundMessageService createOutboundService(List<ChannelAdapter> adapters) {

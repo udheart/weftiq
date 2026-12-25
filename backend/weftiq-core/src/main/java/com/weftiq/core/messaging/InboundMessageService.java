@@ -114,14 +114,8 @@ public class InboundMessageService {
 
         LocalDateTime eventTime = toLocalDateTime(inbound.occurredAt());
         VisitorEntity visitor = resolveOrCreateVisitor(channel.getId(), inbound, eventTime);
-        ConversationEntity activeConv = resolveOrCreateActiveConversation(channel, visitor, inbound);
-
-        // 对单条会话加行锁，保证同会话内消息 seq 严格递增且幂等检查无并发竞态
-        ConversationEntity lockedConv = conversationMapper.selectOne(
-                new LambdaQueryWrapper<ConversationEntity>()
-                        .eq(ConversationEntity::getId, activeConv.getId())
-                        .last("FOR UPDATE")
-        );
+        // 返回已加行锁的活跃会话（或刚插入且持有隐式排他锁的新会话），保证同会话 seq 严格递增且无并发竞态
+        ConversationEntity lockedConv = resolveOrCreateActiveConversation(channel, visitor, inbound);
 
         MessageEntity duplicate = findDuplicateMessage(lockedConv.getId(), inbound.externalMsgId(), inbound.clientMsgId());
         if (duplicate != null) {
@@ -226,16 +220,26 @@ public class InboundMessageService {
                 visitorIdentityMapper.insert(newIdentity);
                 return visitor;
             } catch (DuplicateKeyException ex) {
-                // 并发首次接入撞唯一索引时，回查已落库的身份映射
+                // 并发首次接入撞唯一索引时，清理本事务刚插入的孤儿访客并用当前读回查已提交的身份映射
+                visitorMapper.deleteById(visitor.getId());
                 identity = visitorIdentityMapper.selectOne(
                         new LambdaQueryWrapper<VisitorIdentityEntity>()
                                 .eq(VisitorIdentityEntity::getChannelId, channelId)
                                 .eq(VisitorIdentityEntity::getExternalUid, externalUid)
+                                .last("FOR SHARE")
                 );
+                if (identity == null) {
+                    throw ex;
+                }
             }
         }
 
-        VisitorEntity existing = visitorMapper.selectById(identity.getVisitorId());
+        // 对已存在的访客主键加精确行锁（Record Lock），串行化同访客并发入站并绕过 RR 旧快照，避免 conversations 二级索引间隙锁死锁
+        VisitorEntity existing = visitorMapper.selectOne(
+                new LambdaQueryWrapper<VisitorEntity>()
+                        .eq(VisitorEntity::getId, identity.getVisitorId())
+                        .last("FOR UPDATE")
+        );
         existing.setLastSeenAt(eventTime);
         VisitorSnapshot snapshot = inbound.visitor();
         if (snapshot != null) {
@@ -278,14 +282,7 @@ public class InboundMessageService {
             VisitorEntity visitor,
             InboundMessage inbound
     ) {
-        ConversationEntity active = conversationMapper.selectOne(
-                new LambdaQueryWrapper<ConversationEntity>()
-                        .eq(ConversationEntity::getChannelId, channel.getId())
-                        .eq(ConversationEntity::getVisitorId, visitor.getId())
-                        .in(ConversationEntity::getStatus, ACTIVE_STATUSES)
-                        .orderByDesc(ConversationEntity::getCreatedAt)
-                        .last("LIMIT 1")
-        );
+        ConversationEntity active = findActiveConversationForUpdate(channel.getId(), visitor.getId());
         if (active != null) {
             return active;
         }
@@ -313,8 +310,28 @@ public class InboundMessageService {
         conv.setLastSeq(0L);
         conv.setUnreadAgentCount(0);
         conv.setUnreadVisitorCount(0);
-        conversationMapper.insert(conv);
-        return conv;
+        try {
+            conversationMapper.insert(conv);
+            return conv;
+        } catch (DuplicateKeyException ex) {
+            // 极端并发下撞活跃会话唯一索引时，用当前读复用并锁定胜出事务已创建的活跃会话
+            ConversationEntity winner = findActiveConversationForUpdate(channel.getId(), visitor.getId());
+            if (winner != null) {
+                return winner;
+            }
+            throw ex;
+        }
+    }
+
+    private ConversationEntity findActiveConversationForUpdate(Long channelId, Long visitorId) {
+        return conversationMapper.selectOne(
+                new LambdaQueryWrapper<ConversationEntity>()
+                        .eq(ConversationEntity::getChannelId, channelId)
+                        .eq(ConversationEntity::getVisitorId, visitorId)
+                        .in(ConversationEntity::getStatus, ACTIVE_STATUSES)
+                        .orderByDesc(ConversationEntity::getCreatedAt)
+                        .last("LIMIT 1 FOR UPDATE")
+        );
     }
 
     private MessageEntity findDuplicateMessage(Long conversationId, String externalMsgId, String clientMsgId) {
